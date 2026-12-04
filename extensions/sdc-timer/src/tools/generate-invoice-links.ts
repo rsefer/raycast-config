@@ -1,19 +1,19 @@
-import { Tool, getPreferenceValues } from "@raycast/api";
 import { getClients } from "../get-clients";
-import { Preferences, Client } from "../types";
+import { readHourEntries } from "../hours-file";
+import { invoiceUrl, unbilledMinutesByClient } from "../invoice-url";
 
 type Input = {
-  query: string;
+	query: string;
 };
 
-const preferences = getPreferenceValues<Preferences>();
-
 export default async function (input: Input) {
-	let clients = await getClients();
+	const clients = await getClients();
+	const unbilled = unbilledMinutesByClient(await readHourEntries().catch(() => []), clients);
 	return clients.map(client => {
 		return {
 			name: client.name,
-			url: `${preferences.domain_frontend}/invoices/new?client_id=${client.id}`,
+			// Prefilled with the hours logged since the client's last invoice.
+			url: invoiceUrl(client.id, unbilled.get(+client.id)),
 			time: client.timeFormatted,
 			lastEntryDateTime: client.lastEntryDateTime
 		};

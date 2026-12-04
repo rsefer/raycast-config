@@ -4,6 +4,7 @@ import moment from "moment";
 import { useMemo } from "react";
 import { ClientStatus, buildDashboard, parseThreshold, readBudgets, setBudget } from "./client-status";
 import { getClients } from "./get-clients";
+import { invoiceUrl } from "./invoice-url";
 import { readHourEntries } from "./hours-file";
 import { formatDuration, minutesToMilliseconds, startTimer } from "./Timer";
 import { Client, Preferences } from "./types";
@@ -128,7 +129,7 @@ export default function Command() {
 							<Action.OpenInBrowser
 								title="Invoice"
 								icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
-								url={`${preferences.domain_frontend}/invoices/new?client_id=${client.id}`}
+								url={invoiceUrl(client.id, status.unbilledMinutes)}
 							/>
 						)}
 						{client && (

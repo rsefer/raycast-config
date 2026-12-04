@@ -5,6 +5,7 @@ import { Preferences, Client } from "./types";
 import { openHoursFile } from "./open-hours-file";
 import { getClients, readCSV } from "./get-clients";
 import { startTimer } from "./Timer";
+import { invoiceUrlFor } from "./invoice-url";
 
 const filters = {
   all: "All",
@@ -181,8 +182,8 @@ function NewInvoice(props: { item: Client }) {
 			title="Invoice"
 			icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
 			shortcut={{ modifiers: ["cmd"], key: "i" }}
-			onAction={() => {
-				open(`${preferences.domain_frontend}/invoices/new?client_id=${props.item.id}`);
+			onAction={async () => {
+				await open(await invoiceUrlFor(props.item));
 				popToRoot();
 				closeMainWindow();
 			}}
