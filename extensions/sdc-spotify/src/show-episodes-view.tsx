@@ -58,7 +58,7 @@ export function ShowEpisodesView({ show }: { show: SimplifiedShow }) {
               <Action
                 title="Queue Unplayed Episodes"
                 icon={Icon.List}
-                shortcut={{ modifiers: ["cmd", "shift"], key: "a" }}
+                shortcut={{ modifiers: ["cmd"], key: "." }}
                 onAction={() => void queueUnplayedEpisodes(show)}
               />
               {episode.uri ? (

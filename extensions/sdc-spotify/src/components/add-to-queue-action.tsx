@@ -3,7 +3,7 @@ import { addToQueue } from "../api/queue";
 import { SpotifyApiError } from "../helpers/spotify-client";
 
 // Cmd+A isn't used elsewhere in this extension or among Raycast's Keyboard.Shortcut.Common shortcuts.
-export const ADD_TO_QUEUE_SHORTCUT: Keyboard.Shortcut = { modifiers: ["cmd"], key: "a" };
+export const ADD_TO_QUEUE_SHORTCUT: Keyboard.Shortcut = { modifiers: ["cmd"], key: "." };
 
 /** Why a queue request failed, in terms of what the user can do about it. */
 export function describeQueueError(error: unknown): string {

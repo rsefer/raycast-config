@@ -141,7 +141,7 @@ export default function UserShowsCommand() {
                 <Action
                   title="Queue Unplayed Episodes"
                   icon={Icon.Plus}
-                  shortcut={{ modifiers: ["cmd", "shift"], key: "a" }}
+                  shortcut={{ modifiers: ["cmd"], key: "." }}
                   onAction={() => void queueUnplayedEpisodes(show)}
                 />
                 {show.uri ? (
