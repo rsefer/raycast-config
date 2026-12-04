@@ -1,3 +1,4 @@
+import { open } from "@raycast/api";
 import fs from "fs";
 import path from "path";
 import { homedir } from "os";
@@ -76,18 +77,18 @@ export async function getObsidianNotes(): Promise<ObsidianNote[]> {
 }
 
 export async function openNoteInObsidian(notePath: string): Promise<void> {
-  const { execSync } = require("child_process");
-
   const vaultPath = findVaultPath();
   if (!vaultPath) {
     throw new Error("Obsidian vault not found");
   }
 
   const fullPath = path.join(vaultPath, notePath);
-  const noteUri = encodeURI(`obsidian://open?path=${fullPath}`);
+  // encodeURIComponent so &, #, ? and spaces in a filename can't truncate or split the URL.
+  const noteUri = `obsidian://open?path=${encodeURIComponent(fullPath)}`;
 
   try {
-    execSync(`open "${noteUri}"`);
+    // Raycast's open() hands the URL to macOS directly, with no shell involved.
+    await open(noteUri);
   } catch (error) {
     console.error("Error opening note:", error);
     throw new Error("Failed to open note in Obsidian");
