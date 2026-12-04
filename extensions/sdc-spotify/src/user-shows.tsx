@@ -1,5 +1,5 @@
 import { Action, ActionPanel, Icon, List, Toast, showToast } from "@raycast/api";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
 import { getShowEpisodes } from "./api/show-episodes";
 import { getAllUserShows, SimplifiedShow } from "./api/user-shows";
@@ -17,6 +17,8 @@ type LoadOptions = {
 };
 
 const CACHE_KEY = "spotify-podcasts-user-shows";
+// show id -> latest episode release date; kept so dates show instantly and survive reloads.
+const DATES_CACHE_KEY = "spotify-podcasts-latest-episode-dates";
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const SHOW_BATCH_SIZE = 10;
 
@@ -32,32 +34,41 @@ export default function UserShowsCommand() {
   const [state, setState] = useState<ViewState>({ isLoading: true, shows: [], latestEpisodeDates: new Map() });
 
   const loadShows = useCallback(async ({ forceRefresh = false }: LoadOptions = {}) => {
-    let cachedShows: SimplifiedShow[] | null = null;
-    const cachedEntry = await getCacheEntry<SimplifiedShow[]>(CACHE_KEY);
-    const cacheIsFresh = cachedEntry ? isCacheFresh(cachedEntry, CACHE_TTL_MS) : false;
+    const [cachedEntry, cachedDatesEntry] = await Promise.all([
+      getCacheEntry<SimplifiedShow[]>(CACHE_KEY),
+      getCacheEntry<Record<string, string>>(DATES_CACHE_KEY),
+    ]);
+    const cachedShows: SimplifiedShow[] | null = cachedEntry ? (cachedEntry.value ?? []) : null;
+    const showsAreFresh = cachedEntry ? isCacheFresh(cachedEntry, CACHE_TTL_MS) : false;
+    const datesAreFresh = cachedDatesEntry ? isCacheFresh(cachedDatesEntry, CACHE_TTL_MS) : false;
+    const latestEpisodeDates = new Map<string, string>(Object.entries(cachedDatesEntry?.value ?? {}));
 
-    if (cachedEntry) {
-      cachedShows = cachedEntry.value ?? [];
+    if (cachedShows || cachedDatesEntry) {
       setState((previous) => ({
         ...previous,
-        isLoading: !cacheIsFresh,
-        shows: cachedShows ?? [],
+        isLoading: !(showsAreFresh && datesAreFresh),
+        shows: cachedShows ?? previous.shows,
+        latestEpisodeDates: new Map(latestEpisodeDates),
         error: undefined,
       }));
     }
 
-    if (cacheIsFresh && !forceRefresh) {
+    if (showsAreFresh && datesAreFresh && !forceRefresh) {
       return;
     }
 
     try {
-      const { items } = await getAllUserShows();
-      setState((previous) => ({ ...previous, isLoading: true, shows: items }));
-      await setCacheEntry(CACHE_KEY, items);
+      let shows = cachedShows ?? [];
+      if (forceRefresh || !showsAreFresh) {
+        const { items } = await getAllUserShows();
+        shows = items;
+        setState((previous) => ({ ...previous, isLoading: true, shows }));
+        await setCacheEntry(CACHE_KEY, shows);
+      }
 
-      // Batch-fetch the latest episode for each show to get release dates
-      const latestEpisodeDates = new Map<string, string>();
-      const batches = chunkArray(items, SHOW_BATCH_SIZE);
+      // Batch-fetch the latest episode for each show to get release dates. Cached dates
+      // stay in place if a show's lookup fails, so one bad request doesn't blank a date.
+      const batches = chunkArray(shows, SHOW_BATCH_SIZE);
       for (const batch of batches) {
         await Promise.all(
           batch.map(async (show) => {
@@ -74,6 +85,7 @@ export default function UserShowsCommand() {
         );
         setState((previous) => ({ ...previous, latestEpisodeDates: new Map(latestEpisodeDates) }));
       }
+      await setCacheEntry(DATES_CACHE_KEY, Object.fromEntries(latestEpisodeDates));
 
       setState((previous) => ({ ...previous, isLoading: false }));
     } catch (error) {
@@ -94,6 +106,17 @@ export default function UserShowsCommand() {
     void loadShows();
   }, []);
 
+  // Most recently updated shows first; shows without a known date keep their original order after them.
+  const sortedShows = useMemo(
+    () =>
+      [...state.shows].sort((a, b) => {
+        const aDate = state.latestEpisodeDates.get(a.id) ?? "";
+        const bDate = state.latestEpisodeDates.get(b.id) ?? "";
+        return aDate < bDate ? 1 : aDate > bDate ? -1 : 0;
+      }),
+    [state.shows, state.latestEpisodeDates],
+  );
+
   const emptyTitle = state.error ? "Unable to load shows" : "No saved shows";
   const emptyDescription = state.error
     ? "Check your Spotify connection and try again."
@@ -101,7 +124,7 @@ export default function UserShowsCommand() {
 
   return (
     <List isLoading={state.isLoading} searchBarPlaceholder="Search saved shows">
-      {state.shows.map((show) => {
+      {sortedShows.map((show) => {
         const latestDate = state.latestEpisodeDates.get(show.id);
         const accessories: List.Item.Accessory[] = [];
         if (latestDate) {
