@@ -1,13 +1,31 @@
 import { LocalStorage, closeMainWindow, Toast, showToast, getPreferenceValues, popToRoot } from "@raycast/api";
-import { exec } from "child_process";
+import { exec, execFile } from "child_process";
+import { promisify } from "util";
 import { Timer, Preferences } from "./types";
 import { close, promises as fs } from "fs";
 import { getClients } from "./get-clients";
 import moment from "moment";
 
-const storageKeys = {
+export const storageKeys = {
 	timer: "timer",
-	notifications: "notifications"
+	notifications: "notifications",
+	focusModeShortcut: "focusModeShortcut"
+}
+
+const DEFAULT_FOCUS_MODE_SHORTCUT = "Toggle Work Focus Mode";
+
+export async function getFocusModeShortcut(): Promise<string> {
+	return (await LocalStorage.getItem<string>(storageKeys.focusModeShortcut)) || DEFAULT_FOCUS_MODE_SHORTCUT;
+}
+
+export async function listShortcuts(): Promise<string[]> {
+	try {
+		const { stdout } = await promisify(execFile)("shortcuts", ["list"]);
+		return stdout.split("\n").map((l) => l.trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
+	} catch (error) {
+		console.error("Failed to list shortcuts:", error);
+		return [];
+	}
 }
 
 export async function startTimer(id: number | string, name: string | null = null): Promise<Timer> {
@@ -73,14 +91,11 @@ export async function stopTimer(): Promise<Timer | null> {
 }
 
 export async function toggleASFocusMode(): Promise<null> {
-	exec("shortcuts run \"Toggle Work Focus Mode\"", (error, stdout, stderr) => {
-		if (error) {
-			return;
-		}
-		if (stderr) {
-			return;
-		}
-	});
+	const preferences = getPreferenceValues<Preferences>();
+	if (!preferences.focusModeEnabled) {
+		return null;
+	}
+	execFile("shortcuts", ["run", await getFocusModeShortcut()], () => {});
 	return null;
 }
 

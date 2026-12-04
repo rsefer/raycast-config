@@ -4,6 +4,7 @@ export type Preferences = {
 	version: "v1";
 	accessToken: string;
 	hoursFile: string;
+	focusModeEnabled?: boolean;
 };
 
 export type Client = {

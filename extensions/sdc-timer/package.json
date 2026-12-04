@@ -56,6 +56,15 @@
       "type": "file",
       "default": "",
       "required": true
+    },
+    {
+      "name": "focusModeEnabled",
+      "title": "Focus Mode",
+      "label": "Toggle focus mode when starting/stopping a timer",
+      "description": "Run the focus mode shortcut when a timer starts or stops",
+      "type": "checkbox",
+      "default": true,
+      "required": false
     }
   ],
   "commands": [
@@ -88,6 +97,12 @@
       "title": "Invoice",
       "description": "Invoice a client",
       "mode": "no-view"
+    },
+    {
+      "name": "choose-focus-shortcut",
+      "title": "Choose Focus Mode Shortcut",
+      "description": "Pick which Shortcuts shortcut toggles focus mode",
+      "mode": "view"
     },
     {
       "name": "choose-client",
