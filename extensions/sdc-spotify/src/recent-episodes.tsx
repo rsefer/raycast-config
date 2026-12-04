@@ -1,7 +1,7 @@
 import { Action, ActionPanel, Color, Icon, List, Toast, showToast } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
-import { addToQueue } from "./api/queue";
+import { AddToQueueAction } from "./components/add-to-queue-action";
 import {
   EPISODES_CACHE_KEY as CACHE_KEY,
   EpisodeListItem,
@@ -140,19 +140,7 @@ export default function RecentEpisodesCommand() {
               />
             ) : null}
             {episode.uri ? (
-              <Action
-                title="Add to Queue"
-                icon={Icon.Plus}
-                shortcut={{ modifiers: ["cmd"], key: "." }}
-                onAction={async () => {
-                  try {
-                    await addToQueue(episode.uri!);
-                    await showToast({ style: Toast.Style.Success, title: "Added to queue" });
-                  } catch {
-                    await showToast({ style: Toast.Style.Failure, title: "Failed to add to queue", message: "Make sure Spotify is playing on a device" });
-                  }
-                }}
-              />
+              <AddToQueueAction uri={episode.uri!} />
             ) : null}
 						{episode.uri ? (
 							<Action

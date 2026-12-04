@@ -1,6 +1,6 @@
 import { Action, ActionPanel, Color, Icon, List, Toast, showToast } from "@raycast/api";
 import { useCallback, useRef, useState } from "react";
-import { addToQueue } from "./api/queue";
+import { AddToQueueAction } from "./components/add-to-queue-action";
 import { searchSpotify, SearchResultItem } from "./api/search";
 import { openSpotifyUri, playSpotifyUri } from "./helpers/spotify-applescript";
 
@@ -184,19 +184,7 @@ export default function SearchSpotifyCommand() {
                     />
                   ) : null}
                   {result.uri && (result.type === "track" || result.type === "episode") ? (
-                    <Action
-                      title="Add to Queue"
-                      icon={Icon.Plus}
-                      shortcut={{ modifiers: ["cmd"], key: "." }}
-                      onAction={async () => {
-                        try {
-                          await addToQueue(result.uri!);
-                          await showToast({ style: Toast.Style.Success, title: "Added to queue" });
-                        } catch {
-                          await showToast({ style: Toast.Style.Failure, title: "Failed to add to queue", message: "Make sure Spotify is playing on a device" });
-                        }
-                      }}
-                    />
+                    <AddToQueueAction uri={result.uri!} />
                   ) : null}
                   {result.uri ? (
                     <Action
