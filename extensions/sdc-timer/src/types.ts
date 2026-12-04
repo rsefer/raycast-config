@@ -17,6 +17,8 @@ export type Client = {
 	minutes: number;
 	timeFormatted: string;
 	mostRecentActivityDate: string;
+	/** created_at of the client's newest invoice; null if never invoiced, undefined in older caches. */
+	latestInvoiceDate?: string | null;
 	created_at?: string;
 	lastEntryDateTime: string;
 	archived?: boolean;

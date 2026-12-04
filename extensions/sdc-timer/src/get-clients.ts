@@ -25,7 +25,9 @@ export function getCachedClients(): Client[] {
 export async function getClients(forceRefresh: Boolean = false) {
 	const cachedResponse = cache.get(CACHE_KEY);
 	const cached: CacheClients | null = cachedResponse ? JSON.parse(cachedResponse) : null;
-	if (cached && !forceRefresh && Date.now() - cached.timestamp <= CACHE_TTL_MS) {
+	// Caches written before latestInvoiceDate existed lack it; refetch rather than report "never invoiced".
+	const cacheHasInvoiceDates = cached?.clients.every((client) => "latestInvoiceDate" in client) ?? false;
+	if (cached && cacheHasInvoiceDates && !forceRefresh && Date.now() - cached.timestamp <= CACHE_TTL_MS) {
 		await assignClientMinutes(cached.clients);
 		return cached.clients;
 	}
@@ -72,7 +74,7 @@ export async function getClients(forceRefresh: Boolean = false) {
 			const mostRecentActivityDate = latestInvoiceDate && (!createdAt || new Date(latestInvoiceDate) > new Date(createdAt))
 				? latestInvoiceDate
 				: createdAt;
-			return { ...client, mostRecentActivityDate };
+			return { ...client, mostRecentActivityDate, latestInvoiceDate: latestInvoiceDate ?? null };
 		});
 		cache.set(CACHE_KEY, JSON.stringify({ timestamp: Date.now(), clients: responseData }));
 		await showToast({
