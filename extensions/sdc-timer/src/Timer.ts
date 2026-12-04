@@ -1,4 +1,4 @@
-import { LocalStorage, closeMainWindow, Toast, showToast, getPreferenceValues, popToRoot } from "@raycast/api";
+import { Alert, LocalStorage, closeMainWindow, confirmAlert, Toast, showToast, getPreferenceValues, popToRoot } from "@raycast/api";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { Timer, Preferences } from "./types";
@@ -52,11 +52,14 @@ export async function listShortcuts(): Promise<string[]> {
 	}
 }
 
-export async function startTimer(id: number | string, name: string | null = null): Promise<Timer> {
+/** Starts a timer, stopping (and logging) any running one first. Null if the user declined to log a long-running one. */
+export async function startTimer(id: number | string, name: string | null = null): Promise<Timer | null> {
 	// Switching timers shouldn't touch focus mode: it's a toggle, so off-then-on
 	// would just race two shortcut runs against each other.
 	const wasRunning = (await runningTimer()) !== null;
-	await stopTimer({ toggleFocusMode: false });
+	if (wasRunning && !(await stopTimer({ toggleFocusMode: false }))) {
+		return null;
+	}
 	const timer: Timer = {
 		id: +id,
 		name: name,
@@ -106,7 +109,14 @@ export async function updateTimer(): Promise<Timer | null> {
 	return timer;
 }
 
+/**
+ * Stops and logs the running timer. Null if none was running, or if it had run past the
+ * long-running threshold and the user chose to keep it running rather than log it.
+ */
 export async function stopTimer({ toggleFocusMode = true }: { toggleFocusMode?: boolean } = {}): Promise<Timer | null> {
+	if (!(await confirmLongRunningStop())) {
+		return null;
+	}
 	const timer = await updateTimer();
 	if (!timer) {
 		return null;
@@ -120,6 +130,26 @@ export async function stopTimer({ toggleFocusMode = true }: { toggleFocusMode?: 
 		await toggleASFocusMode();
 	}
 	return timer;
+}
+
+// A timer left running overnight would log a huge entry, so check before logging one that's past the threshold.
+async function confirmLongRunningStop(): Promise<boolean> {
+	const running = await runningTimer();
+	if (!running || !isTimerStale(running)) {
+		return true;
+	}
+	const long = formatDuration(Date.now() - running.start, "long");
+	try {
+		return await confirmAlert({
+			title: `${running.name} has been running for ${long}`,
+			message: "Log all of it? If that's more than you worked, log it and then fix the entry in Recent Entries.",
+			primaryAction: { title: `Log ${formatDuration(Date.now() - running.start, "short")}` },
+			dismissAction: { title: "Keep Running", style: Alert.ActionStyle.Cancel },
+		});
+	} catch {
+		// No way to show a dialog from here; behave as before and log it.
+		return true;
+	}
 }
 
 export async function toggleASFocusMode(): Promise<null> {
