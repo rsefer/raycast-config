@@ -22,7 +22,7 @@ const scope = [
 export const oauthClient = new OAuth.PKCEClient({
   redirectMethod: OAuth.RedirectMethod.Web,
   providerName: "Spotify",
-  providerIcon: "icon.svg",
+  providerIcon: "icon.png",
   description: "Connect your Spotify account",
 });
 

@@ -3,7 +3,7 @@
   "name": "sdc-spotify",
   "title": "SDC Spotify",
   "description": "Spotify utilities.",
-  "icon": "icon.svg",
+  "icon": "icon.png",
   "author": "rsefer",
   "categories": [
     "Media"
@@ -49,6 +49,7 @@
       "preferences": [
         {
           "name": "skipBackwardSeconds",
+          "title": "Skip Backward Seconds",
           "description": "Number of seconds to skip backward",
           "type": "textfield",
           "default": "15",
@@ -64,6 +65,7 @@
       "preferences": [
         {
           "name": "skipForwardSeconds",
+          "title": "Skip Forward Seconds",
           "description": "Number of seconds to skip forward",
           "type": "textfield",
           "default": "15",
@@ -79,6 +81,7 @@
       "preferences": [
         {
           "name": "playlistId",
+          "title": "Playlist ID",
           "description": "Spotify Playlist ID",
           "type": "textfield",
           "placeholder": "e.g., 37i9dQZEVXcVtTQ6a45WtP",
