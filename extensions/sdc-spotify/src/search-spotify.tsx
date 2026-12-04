@@ -48,12 +48,16 @@ export default function SearchSpotifyCommand() {
   const [state, setState] = useState<ViewState>({ isLoading: false, results: [] });
   const [typeFilter, setTypeFilter] = useState<FilterValue>("all");
   const debounceTimerRef = useRef<NodeJS.Timeout | undefined>(undefined);
+  // Bumped on every keystroke so a slow response for an older query can't overwrite a newer one.
+  const latestSearchRef = useRef(0);
 
   const handleSearch = useCallback(async (query: string) => {
     // Clear any pending searches
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
+
+    const searchId = ++latestSearchRef.current;
 
     if (!query.trim()) {
       setState({ isLoading: false, results: [], error: undefined });
@@ -68,8 +72,10 @@ export default function SearchSpotifyCommand() {
     debounceTimerRef.current = setTimeout(async () => {
       try {
         const results = await searchSpotify(query);
+        if (searchId !== latestSearchRef.current) return;
         setState({ isLoading: false, results, error: undefined });
       } catch (error) {
+        if (searchId !== latestSearchRef.current) return;
         const message = error instanceof Error ? error.message : String(error);
         setState((previous) => ({
           ...previous,
