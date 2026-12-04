@@ -110,17 +110,26 @@ export async function readCSV(filePath:string) {
 
 export async function assignClientMinutes(clients:Array<Client>) {
 	const preferences = getPreferenceValues<Preferences>();
-	let rawRows = await readCSV(preferences.hoursFile);
-	let uniqueClientIDs = Array.from(new Set(rawRows.map(client => +client['client id'])));
-	for (var clientID of uniqueClientIDs) {
-		let relevantRows = rawRows.filter(client => +client['client id'] == clientID);
-		let totalMinutes = relevantRows.reduce((sum, client) => sum + +client.minutes, 0);
-		let foundClient = clients.find(client => client.id == clientID);
-		let lastEntry = relevantRows[relevantRows.length - 1];
-		if (foundClient) {
-			foundClient.minutes = totalMinutes;
-			foundClient.timeFormatted = formatDuration(minutesToMilliseconds(foundClient.minutes), 'short');
-			foundClient.lastEntryDateTime = `${lastEntry.date} ${lastEntry.timestamp}`;
+	const rawRows = await readCSV(preferences.hoursFile);
+	// Single pass over the hours file: total minutes and the latest entry per client.
+	const totals = new Map<number, { minutes: number; lastEntry: string }>();
+	for (const row of rawRows) {
+		const clientID = +row['client id'];
+		const entry = `${row.date} ${row.timestamp}`;
+		const total = totals.get(clientID) ?? { minutes: 0, lastEntry: entry };
+		total.minutes += +row.minutes;
+		// "YYYY-MM-DD HH:mm:ss" sorts lexically, so don't rely on row order.
+		if (entry > total.lastEntry) {
+			total.lastEntry = entry;
+		}
+		totals.set(clientID, total);
+	}
+	for (const client of clients) {
+		const total = totals.get(Number(client.id));
+		if (total) {
+			client.minutes = total.minutes;
+			client.timeFormatted = formatDuration(minutesToMilliseconds(total.minutes), 'short');
+			client.lastEntryDateTime = total.lastEntry;
 		}
 	}
 	return clients;
