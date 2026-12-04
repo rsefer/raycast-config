@@ -35,7 +35,7 @@ function findVaultFromObsidianConfig(): string | null {
   }
 }
 
-function findVaultPath(): string | null {
+export function findVaultPath(): string | null {
   // 1. An explicit preference always wins.
   const { vaultPath } = getPreferenceValues<Preferences>();
   if (isDirectory(vaultPath)) {
@@ -71,7 +71,7 @@ type WalkContext = {
   visitedLinks: Set<string>;
 };
 
-function isInside(parent: string, child: string) {
+export function isInside(parent: string, child: string) {
   const relative = path.relative(parent, child);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
