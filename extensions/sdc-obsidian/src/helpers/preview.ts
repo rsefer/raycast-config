@@ -42,8 +42,8 @@ export function countWords(content: string): number {
   return body.split(/\s+/).filter(Boolean).length;
 }
 
-/** Reads the start of a note (never more than ~100KB) for previewing; paths outside the vault are refused. */
-export async function readNoteContent(notePath: string): Promise<{ content: string; truncated: boolean }> {
+/** Reads the start of a note (at most `maxBytes`, ~100KB by default); paths outside the vault are refused. */
+export async function readNoteContent(notePath: string, maxBytes = MAX_PREVIEW_BYTES): Promise<{ content: string; truncated: boolean }> {
   const vaultPath = findVaultPath();
   if (!vaultPath) {
     throw new Error("Obsidian vault not found");
@@ -56,9 +56,9 @@ export async function readNoteContent(notePath: string): Promise<{ content: stri
   const handle = await fsp.open(fullPath, "r");
   try {
     const { size } = await handle.stat();
-    const buffer = Buffer.alloc(Math.min(size, MAX_PREVIEW_BYTES));
+    const buffer = Buffer.alloc(Math.min(size, maxBytes));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    return { content: buffer.toString("utf8", 0, bytesRead), truncated: size > MAX_PREVIEW_BYTES };
+    return { content: buffer.toString("utf8", 0, bytesRead), truncated: size > maxBytes };
   } finally {
     await handle.close();
   }

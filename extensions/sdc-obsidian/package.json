@@ -26,6 +26,12 @@
       "mode": "view"
     },
     {
+      "name": "search-notes",
+      "title": "Search Notes",
+      "description": "Search the text inside your notes",
+      "mode": "view"
+    },
+    {
       "name": "open-note",
       "title": "Open Note",
       "description": "List notes and open in Obsidian",
