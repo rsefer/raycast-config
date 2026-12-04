@@ -65,6 +65,15 @@
       "type": "checkbox",
       "default": true,
       "required": false
+    },
+    {
+      "name": "staleTimerHours",
+      "title": "Long-Running Timer Warning",
+      "description": "Warn when a timer has been running this many hours. Set to 0 to turn off.",
+      "type": "textfield",
+      "default": "4",
+      "placeholder": "4",
+      "required": false
     }
   ],
   "commands": [

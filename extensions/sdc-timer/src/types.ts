@@ -5,6 +5,7 @@ export type Preferences = {
 	accessToken: string;
 	hoursFile: string;
 	focusModeEnabled?: boolean;
+	staleTimerHours?: string;
 };
 
 export type Client = {

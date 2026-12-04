@@ -9,10 +9,34 @@ import moment from "moment";
 export const storageKeys = {
 	timer: "timer",
 	notifications: "notifications",
-	focusModeShortcut: "focusModeShortcut"
+	focusModeShortcut: "focusModeShortcut",
+	// The start time of the timer we've already sent a long-running reminder for.
+	staleNotified: "staleNotified"
 }
 
 const DEFAULT_FOCUS_MODE_SHORTCUT = "Toggle Work Focus Mode";
+
+const DEFAULT_STALE_TIMER_HOURS = 4;
+
+/** How long a timer may run before it's flagged as probably forgotten; null when the guard is off (0). */
+export function staleTimerThresholdMs(): number | null {
+	const raw = getPreferenceValues<Preferences>().staleTimerHours;
+	const hours = raw === undefined || raw.trim() === "" ? DEFAULT_STALE_TIMER_HOURS : Number(raw);
+	return Number.isFinite(hours) && hours > 0 ? hours * 60 * 60 * 1000 : null;
+}
+
+export function isTimerStale(timer: Timer, now: number = Date.now()): boolean {
+	const threshold = staleTimerThresholdMs();
+	return threshold !== null && now - timer.start >= threshold;
+}
+
+/** Sends a one-time "still running?" reminder per timer once it passes the threshold. */
+export async function notifyIfStale(timer: Timer) {
+	if (!isTimerStale(timer)) { return; }
+	if ((await LocalStorage.getItem<string>(storageKeys.staleNotified)) === String(timer.start)) { return; }
+	await LocalStorage.setItem(storageKeys.staleNotified, String(timer.start));
+	await notify(`⚠️ ${timer.name} has been running for ${formatDuration(Date.now() - timer.start, "long")}`);
+}
 
 export async function getFocusModeShortcut(): Promise<string> {
 	return (await LocalStorage.getItem<string>(storageKeys.focusModeShortcut)) || DEFAULT_FOCUS_MODE_SHORTCUT;
@@ -90,6 +114,7 @@ export async function stopTimer({ toggleFocusMode = true }: { toggleFocusMode?: 
 	timer.end = new Date().getTime();
 	await LocalStorage.removeItem(storageKeys.timer);
 	await LocalStorage.removeItem(storageKeys.notifications);
+	await LocalStorage.removeItem(storageKeys.staleNotified);
 	await logTime(timer.id, timer.name, timer.diffMinutes || 0);
 	if (toggleFocusMode) {
 		await toggleASFocusMode();
