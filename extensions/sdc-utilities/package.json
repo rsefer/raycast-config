@@ -12,18 +12,6 @@
   "license": "MIT",
   "commands": [
     {
-      "name": "window-test",
-      "title": "SDC Window Test",
-      "description": "Window testing script",
-      "mode": "no-view"
-    },
-    {
-      "name": "ai-test",
-      "title": "SDC AI Test",
-      "description": "AI testing script",
-      "mode": "no-view"
-    },
-    {
 			"name": "latin-paragraph",
       "title": "Generate Latin Paragraph",
       "description": "Generate a random Latin paragraph (lorem ipsum) and paste it into the focused application",
