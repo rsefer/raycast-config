@@ -5,7 +5,8 @@ import { useForm, FormValidation } from "@raycast/utils";
 const preferences = getPreferenceValues<Preferences>();
 
 interface SignUpFormValues {
-  minutes: number;
+  // A text field's value is a string; it's converted with + when logged.
+  minutes: string;
 }
 
 export default function Command(context: LaunchProps) {
@@ -16,7 +17,7 @@ export default function Command(context: LaunchProps) {
     },
     validation: {
       minutes: (value) => {
-        if (!value || +value != value) {
+        if (!value || Number.isNaN(+value)) {
           return "Must be an integer.";
         } else if (!value) {
 					return "Minutes required.";
