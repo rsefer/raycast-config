@@ -1,4 +1,5 @@
 import { apiBase, spotifyRequest, SpotifyApiError } from "../helpers/spotify-client";
+import { getCacheEntry, setCacheEntry } from "./cache";
 
 const DEFAULT_LIMIT = 50;
 
@@ -64,33 +65,39 @@ function chunkArray<T>(items: T[], size: number) {
 	return chunks;
 }
 
+// Whether an ID is an audiobook never changes, so remember each answer permanently
+// instead of re-probing every saved show on every (15-minute) refresh.
+const AUDIOBOOK_PROBE_CACHE_KEY = "spotify-audiobook-probe";
+type AudiobookProbeCache = Record<string, boolean>;
+
 async function getAudiobookIds(ids: string[]) {
-	const audiobookIds = new Set<string>();
-	const chunks = chunkArray(ids, DEFAULT_LIMIT);
+	const known = (await getCacheEntry<AudiobookProbeCache>(AUDIOBOOK_PROBE_CACHE_KEY))?.value ?? {};
+	const unknownIds = ids.filter((id) => !(id in known));
+	const chunks = chunkArray(unknownIds, DEFAULT_LIMIT);
 
 	for (const chunk of chunks) {
 		const promises = chunk.map(async (audiobookId) => {
 			try {
-				const data = await spotifyRequest<{ id: string }>(`audiobooks/${encodeURIComponent(audiobookId)}`);
-				return data.id;
+				await spotifyRequest<{ id: string }>(`audiobooks/${encodeURIComponent(audiobookId)}`);
+				return [audiobookId, true] as const;
 			} catch (error) {
 				// A 404 means "not an audiobook" (it's a podcast). Anything else is a real failure.
 				if (error instanceof SpotifyApiError && error.status === 404) {
-					return null;
+					return [audiobookId, false] as const;
 				}
 				throw error;
 			}
 		});
 
 		const results = await Promise.all(promises);
-		for (const id of results) {
-			if (id) {
-				audiobookIds.add(id);
-			}
+		for (const [id, isAudiobook] of results) {
+			known[id] = isAudiobook;
 		}
+		// Save per chunk so a later failure doesn't throw away what we've learned.
+		await setCacheEntry(AUDIOBOOK_PROBE_CACHE_KEY, known);
 	}
 
-	return audiobookIds;
+	return new Set(ids.filter((id) => known[id]));
 }
 
 async function excludeAudiobooks(shows: SimplifiedShow[]) {
