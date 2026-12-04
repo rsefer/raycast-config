@@ -29,7 +29,10 @@ export async function listShortcuts(): Promise<string[]> {
 }
 
 export async function startTimer(id: number | string, name: string | null = null): Promise<Timer> {
-	await stopTimer();
+	// Switching timers shouldn't touch focus mode: it's a toggle, so off-then-on
+	// would just race two shortcut runs against each other.
+	const wasRunning = (await runningTimer()) !== null;
+	await stopTimer({ toggleFocusMode: false });
 	const timer: Timer = {
 		id: +id,
 		name: name,
@@ -46,7 +49,9 @@ export async function startTimer(id: number | string, name: string | null = null
 	await LocalStorage.setItem(storageKeys.notifications, JSON.stringify([]));
 	await closeMainWindow();
 	await notify(`🕐 Started ${timer.name}`);
-	await toggleASFocusMode();
+	if (!wasRunning) {
+		await toggleASFocusMode();
+	}
 	return timer;
 }
 
@@ -77,16 +82,18 @@ export async function updateTimer(): Promise<Timer | null> {
 	return timer;
 }
 
-export async function stopTimer(): Promise<Timer | null> {
+export async function stopTimer({ toggleFocusMode = true }: { toggleFocusMode?: boolean } = {}): Promise<Timer | null> {
 	const timer = await updateTimer();
 	if (!timer) {
 		return null;
 	}
 	timer.end = new Date().getTime();
-	await toggleASFocusMode();
 	await LocalStorage.removeItem(storageKeys.timer);
 	await LocalStorage.removeItem(storageKeys.notifications);
 	await logTime(timer.id, timer.name, timer.diffMinutes || 0);
+	if (toggleFocusMode) {
+		await toggleASFocusMode();
+	}
 	return timer;
 }
 
@@ -95,7 +102,11 @@ export async function toggleASFocusMode(): Promise<null> {
 	if (!preferences.focusModeEnabled) {
 		return null;
 	}
-	execFile("shortcuts", ["run", await getFocusModeShortcut()], () => {});
+	// Awaited so the run completes before a no-view command exits.
+	const shortcut = await getFocusModeShortcut();
+	await new Promise<void>((resolve) => {
+		execFile("shortcuts", ["run", shortcut], () => resolve());
+	});
 	return null;
 }
 
