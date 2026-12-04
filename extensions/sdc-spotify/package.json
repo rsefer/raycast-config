@@ -23,6 +23,13 @@
       "mode": "view"
     },
     {
+      "name": "queue",
+      "title": "Queue",
+      "subtitle": "Spotify",
+      "description": "See what's playing and coming up, and skip ahead to any item in the queue",
+      "mode": "view"
+    },
+    {
       "name": "search-spotify",
       "title": "Search Spotify",
       "description": "Search all of Spotify",
