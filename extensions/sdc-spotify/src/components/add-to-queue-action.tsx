@@ -2,7 +2,7 @@ import { Action, Icon, Keyboard, Toast, showToast } from "@raycast/api";
 import { addToQueue } from "../api/queue";
 import { SpotifyApiError } from "../helpers/spotify-client";
 
-// Cmd+A isn't used elsewhere in this extension or among Raycast's Keyboard.Shortcut.Common shortcuts.
+// Cmd+. because Cmd+A is Select All in Raycast lists and search fields.
 export const ADD_TO_QUEUE_SHORTCUT: Keyboard.Shortcut = { modifiers: ["cmd"], key: "." };
 
 /** Why a queue request failed, in terms of what the user can do about it. */
