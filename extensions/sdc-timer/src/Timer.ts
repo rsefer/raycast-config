@@ -1,5 +1,5 @@
 import { LocalStorage, closeMainWindow, Toast, showToast, getPreferenceValues, popToRoot } from "@raycast/api";
-import { exec, execFile } from "child_process";
+import { execFile } from "child_process";
 import { promisify } from "util";
 import { Timer, Preferences } from "./types";
 import { close, promises as fs } from "fs";
@@ -161,9 +161,10 @@ export async function notify(message: string) {
 }
 
 async function notifyMacOS(message: string): Promise<void> {
-	const escapedMessage = escapeAppleScriptString(message);
+	// Pass the script as an argv entry (no shell) so quotes in names can't break or inject.
+	const script = `display notification "${escapeAppleScriptString(message)}" with title "SDC Timer"`;
 	await new Promise<void>((resolve) => {
-		exec(`osascript -e 'display notification "${escapedMessage}" with title "SDC Timer"'`, () => resolve());
+		execFile("osascript", ["-e", script], () => resolve());
 	});
 }
 
