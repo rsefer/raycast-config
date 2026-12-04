@@ -1,5 +1,6 @@
 import { List, Toast, showToast, Action, ActionPanel, Icon, popToRoot, closeMainWindow } from "@raycast/api";
 import { useState, useEffect } from "react";
+import { NoteDetail, TogglePreviewAction, useNotePreview, usePreviewToggle } from "./components/note-detail";
 import { getCachedNotes, getObsidianNotes, openNoteInObsidian, ObsidianNote } from "./helpers/obsidian";
 
 type ViewState = {
@@ -14,6 +15,10 @@ export default function OpenNoteCommand() {
     isLoading: true,
     notes: getCachedNotes() ?? [],
   }));
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { showPreview, setShowPreview } = usePreviewToggle();
+  const { data: preview, isLoading: previewLoading } = useNotePreview(selectedId, showPreview);
 
   useEffect(() => {
     async function loadNotes() {
@@ -83,7 +88,12 @@ export default function OpenNoteCommand() {
   };
 
   return (
-    <List isLoading={state.isLoading} searchBarPlaceholder="Search notes...">
+    <List
+      isLoading={state.isLoading}
+      searchBarPlaceholder="Search notes..."
+      isShowingDetail={showPreview && state.notes.length > 0}
+      onSelectionChange={setSelectedId}
+    >
       {state.error ? (
         <List.EmptyView
           title="Error"
@@ -110,10 +120,21 @@ export default function OpenNoteCommand() {
           return (
             <List.Item
               key={note.id}
+              id={note.id}
               title={pathWithoutExtension}
               icon={Icon.Document}
               keywords={pathKeywords}
               accessories={[{ text: formatDate(note.modifiedTime) }]}
+              detail={
+                showPreview ? (
+                  <NoteDetail
+                    note={note}
+                    isLoading={selectedId === note.id && previewLoading}
+                    markdown={selectedId === note.id ? preview?.markdown : undefined}
+                    words={selectedId === note.id ? preview?.words : undefined}
+                  />
+                ) : undefined
+              }
               actions={
                 <ActionPanel>
                   <Action
@@ -121,6 +142,7 @@ export default function OpenNoteCommand() {
                     icon={Icon.ArrowRight}
                     onAction={() => handleOpenNote(note.path)}
                   />
+                  <TogglePreviewAction showPreview={showPreview} onToggle={(show) => void setShowPreview(show)} />
                   <Action.CopyToClipboard
                     title="Copy Note Path"
                     content={note.path}
