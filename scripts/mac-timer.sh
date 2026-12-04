@@ -21,7 +21,14 @@ if [[ ! "$minutes" =~ ^([0-9]+([.][0-9]+)?|[.][0-9]+)$ || ! "$minutes" =~ [1-9] 
   exit 1
 fi
 
-if ! shortcuts run "Start Timer" --input-path "$minutes"; then
+# --input-path takes a *file*, not the value itself, so hand the minutes over as a text file.
+input_file="$(mktemp "${TMPDIR:-/tmp}/mac-timer.XXXXXX")" || { echo "Error: could not create a temp file."; exit 1; }
+trap 'rm -f "$input_file"' EXIT
+printf '%s' "$minutes" > "$input_file"
+
+if ! shortcuts run "Start Timer" --input-path "$input_file"; then
   echo "Error: failed to run the Start Timer shortcut."
   exit 1
 fi
+
+echo "Started ${minutes}-minute timer"
