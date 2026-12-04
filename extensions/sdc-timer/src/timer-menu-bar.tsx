@@ -1,17 +1,17 @@
 import { Icon, Color, MenuBarExtra, launchCommand, LaunchType } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { runningTimer, updateTimer, stopTimer } from "./Timer";
+import { runningTimer, stopTimer, formatDuration } from "./Timer";
 
 export default function Command() {
 	const { data: currentTimer, isLoading, revalidate } = usePromise(runningTimer, []);
-	if (currentTimer) {
-		updateTimer();
-	}
+	// Derive elapsed time from the start timestamp rather than the stored (and
+	// previously one-tick-stale) diff; the 10s command interval refreshes it.
+	const elapsed = currentTimer ? formatDuration(Date.now() - currentTimer.start, "short") : "";
   return (
     <MenuBarExtra
 			isLoading={isLoading}
 			icon={{ source: Icon.Stopwatch, tintColor: currentTimer ? Color.Green : null }}
-			title={currentTimer ? `${currentTimer.name?.substring(0, 3)} ${currentTimer.diffFormatted.short}` : undefined}
+			title={currentTimer ? `${currentTimer.name?.substring(0, 3)} ${elapsed}` : undefined}
 			tooltip="Timer"
 		>
 			{ currentTimer ?
@@ -22,7 +22,10 @@ export default function Command() {
 				<MenuBarExtra.Item
 					title="Stop Timer"
 					icon={{ source: Icon.Stop, tintColor: Color.Red }}
-					onAction={() => stopTimer() }
+					onAction={async () => {
+						await stopTimer();
+						revalidate();
+					}}
 				/>
 				</>
 			:
