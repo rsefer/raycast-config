@@ -1,5 +1,9 @@
 import { spotifyRequest } from "../helpers/spotify-client";
 
+// Spotify lowered the search `limit` maximum from 50 to 10 (default 5) in its February 2026 API changes,
+// and a larger value is rejected. The UI only shows 5 results per type anyway.
+const SEARCH_LIMIT_PER_TYPE = 10;
+
 export type SearchResultItem = {
   id: string;
   name?: string;
@@ -26,7 +30,7 @@ type SearchResponse = {
   audiobooks?: { items: SearchResultItem[] };
 };
 
-export async function searchSpotify(query: string, types: string[] = ["track", "artist", "album", "playlist", "show", "episode", "audiobook"], limit: number = 50): Promise<SearchResultItem[]> {
+export async function searchSpotify(query: string, types: string[] = ["track", "artist", "album", "playlist", "show", "episode", "audiobook"], limit: number = SEARCH_LIMIT_PER_TYPE): Promise<SearchResultItem[]> {
 
   const typeString = types.join(",");
   const encodedQuery = encodeURIComponent(query);
