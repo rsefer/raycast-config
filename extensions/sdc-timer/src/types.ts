@@ -6,6 +6,7 @@ export type Preferences = {
 	hoursFile: string;
 	focusModeEnabled?: boolean;
 	staleTimerHours?: string;
+	idleTimerMinutes?: string;
 	invoiceReminderDays?: string;
 	invoiceReminderAmount?: string;
 };

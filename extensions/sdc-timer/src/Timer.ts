@@ -4,6 +4,7 @@ import { promisify } from "util";
 import { Timer, Preferences } from "./types";
 import { close, promises as fs } from "fs";
 import { getClients } from "./get-clients";
+import { IdlePeriod, IdleState, clipIdlePeriod, emptyIdleState, evaluateIdle, idleThresholdMs, parseHidIdleSeconds } from "./idle";
 import moment from "moment";
 
 export const storageKeys = {
@@ -11,7 +12,10 @@ export const storageKeys = {
 	notifications: "notifications",
 	focusModeShortcut: "focusModeShortcut",
 	// The start time of the timer we've already sent a long-running reminder for.
-	staleNotified: "staleNotified"
+	staleNotified: "staleNotified",
+	// Idle detection: the tick-to-tick state, and an idle stretch waiting for the user to keep or discard it.
+	idleState: "idleState",
+	idlePending: "idlePending"
 }
 
 const DEFAULT_FOCUS_MODE_SHORTCUT = "Toggle Work Focus Mode";
@@ -36,6 +40,102 @@ export async function notifyIfStale(timer: Timer) {
 	if ((await LocalStorage.getItem<string>(storageKeys.staleNotified)) === String(timer.start)) { return; }
 	await LocalStorage.setItem(storageKeys.staleNotified, String(timer.start));
 	await notify(`⚠️ ${timer.name} has been running for ${formatDuration(Date.now() - timer.start, "long")}`);
+}
+
+/** How long the Mac may sit untouched before a running timer asks about it; null when the guard is off (0). */
+export function idleTimerThresholdMs(): number | null {
+	return idleThresholdMs(getPreferenceValues<Preferences>().idleTimerMinutes);
+}
+
+async function getIdleSeconds(): Promise<number | null> {
+	try {
+		const { stdout } = await promisify(execFile)("ioreg", ["-c", "IOHIDSystem"], { maxBuffer: 10 * 1024 * 1024 });
+		return parseHidIdleSeconds(stdout);
+	} catch (error) {
+		console.error("Failed to read idle time:", error);
+		return null;
+	}
+}
+
+export type PendingIdle = IdlePeriod & {
+	/** The timer (by start time) this idle stretch belongs to. */
+	timerStart: number;
+};
+
+async function clearIdle() {
+	await LocalStorage.removeItem(storageKeys.idleState);
+	await LocalStorage.removeItem(storageKeys.idlePending);
+}
+
+/** The idle stretch waiting for a decision, if it belongs to the timer that's running now. */
+export async function pendingIdle(timer: Timer | null): Promise<PendingIdle | null> {
+	const raw = await LocalStorage.getItem<string>(storageKeys.idlePending);
+	if (!raw || !timer) { return null; }
+	const pending: PendingIdle = JSON.parse(raw);
+	return pending.timerStart === timer.start ? pending : null;
+}
+
+/**
+ * Called every menu bar tick. Watches for the Mac sitting untouched (or asleep) while a timer runs, and
+ * when you're back, flags that stretch so you can discard it or stop the timer where you left off.
+ */
+export async function checkIdle(timer: Timer): Promise<void> {
+	const threshold = idleTimerThresholdMs();
+	const stateRaw = await LocalStorage.getItem<string>(storageKeys.idleState);
+	const state: IdleState = stateRaw ? JSON.parse(stateRaw) : emptyIdleState;
+	const idleSeconds = await getIdleSeconds();
+	if (idleSeconds === null) { return; }
+
+	const now = Date.now();
+	const result = evaluateIdle({ now, idleSeconds, thresholdMs: threshold, state });
+	await LocalStorage.setItem(storageKeys.idleState, JSON.stringify(result.state));
+	if (!result.idlePeriod) { return; }
+
+	// Don't count idle time from before this timer started.
+	const idlePeriod = clipIdlePeriod(result.idlePeriod, timer.start);
+	if (!idlePeriod) { return; }
+	const pending: PendingIdle = { ...idlePeriod, timerStart: timer.start };
+	await LocalStorage.setItem(storageKeys.idlePending, JSON.stringify(pending));
+	await notify(`💤 ${timer.name} was idle for ${formatDuration(idlePeriod.durationMs, "long")}`);
+}
+
+/** Keep the idle time as worked time. */
+export async function keepIdleTime() {
+	await LocalStorage.removeItem(storageKeys.idlePending);
+}
+
+/** Take the idle stretch off the running timer, as if it had started that much later. */
+export async function discardIdleTime(): Promise<void> {
+	const timer = await runningTimer();
+	const pending = await pendingIdle(timer);
+	if (!timer || !pending) { return; }
+	const oldStart = timer.start;
+	timer.start = Math.min(timer.start + pending.durationMs, Date.now());
+	await LocalStorage.setItem(storageKeys.timer, JSON.stringify(timer));
+	// The long-running reminder is keyed by start time, so move it along rather than re-sending it.
+	if ((await LocalStorage.getItem<string>(storageKeys.staleNotified)) === String(oldStart)) {
+		await LocalStorage.setItem(storageKeys.staleNotified, String(timer.start));
+	}
+	await LocalStorage.removeItem(storageKeys.idlePending);
+	await notify(`🕐 Removed ${formatDuration(pending.durationMs, "long")} of idle time from ${timer.name}`);
+}
+
+/** Stop the timer and log it only up to the moment you went idle. */
+export async function stopTimerAtIdleStart(): Promise<void> {
+	const timer = await runningTimer();
+	const pending = await pendingIdle(timer);
+	if (!timer || !pending) { return; }
+	const minutes = Math.max(0, Math.floor((pending.startedAt - timer.start) / 60000));
+	await LocalStorage.removeItem(storageKeys.timer);
+	await LocalStorage.removeItem(storageKeys.notifications);
+	await LocalStorage.removeItem(storageKeys.staleNotified);
+	await clearIdle();
+	if (minutes > 0) {
+		await logTime(timer.id, timer.name, minutes);
+	} else {
+		await notify(`Stopped ${timer.name}: nothing to log before you went idle`);
+	}
+	await toggleASFocusMode();
 }
 
 export async function getFocusModeShortcut(): Promise<string> {
@@ -74,6 +174,7 @@ export async function startTimer(id: number | string, name: string | null = null
 	};
 	await LocalStorage.setItem(storageKeys.timer, JSON.stringify(timer));
 	await LocalStorage.setItem(storageKeys.notifications, JSON.stringify([]));
+	await clearIdle();
 	await closeMainWindow();
 	await notify(`🕐 Started ${timer.name}`);
 	if (!wasRunning) {
@@ -125,6 +226,7 @@ export async function stopTimer({ toggleFocusMode = true }: { toggleFocusMode?: 
 	await LocalStorage.removeItem(storageKeys.timer);
 	await LocalStorage.removeItem(storageKeys.notifications);
 	await LocalStorage.removeItem(storageKeys.staleNotified);
+	await clearIdle();
 	await logTime(timer.id, timer.name, timer.diffMinutes || 0);
 	if (toggleFocusMode) {
 		await toggleASFocusMode();
