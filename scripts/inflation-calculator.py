@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import re
 import sys
+import time
 from datetime import datetime
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -72,15 +75,55 @@ def parse_args(argv: list[str]) -> tuple[int, int, float]:
     return start_year_i, end_year_i, amount_f
 
 
-def fetch_monthly_cpi() -> dict[int, dict[int, float]]:
-    """Download FRED's CPI series once. Returns {year: {month: cpi}}."""
+CACHE_FILE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "inflation-calculator" / "cpiaucns.csv"
+CACHE_MAX_AGE_SECONDS = 24 * 60 * 60
+
+
+def read_cache(max_age: float | None) -> str | None:
+    """Cached CSV text, or None if missing or (when max_age is given) older than max_age seconds."""
+    try:
+        if max_age is not None and time.time() - CACHE_FILE.stat().st_mtime > max_age:
+            return None
+        return CACHE_FILE.read_text(encoding="utf-8") or None
+    except OSError:
+        return None
+
+
+def write_cache(csv_text: str) -> None:
+    try:
+        CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(csv_text, encoding="utf-8")
+        tmp.replace(CACHE_FILE)
+    except OSError:
+        pass  # The cache is only an optimization.
+
+
+def fetch_cpi_csv() -> str:
+    """FRED's CPI CSV: from the cache if it is under a day old, else downloaded (and cached)."""
+    cached = read_cache(CACHE_MAX_AGE_SECONDS)
+    if cached:
+        return cached
+
     # Use FRED's public CPI CSV feed (no API key required).
     fred_csv_url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS"
     try:
         with urlopen(fred_csv_url, timeout=20) as resp:
             csv_text = resp.read().decode("utf-8")
     except (URLError, TimeoutError, ValueError):
+        # Offline or FRED is down: stale data beats no data.
+        stale = read_cache(None)
+        if stale:
+            return stale
         raise RuntimeError("Error: could not fetch CPI data from FRED. Try again later.")
+
+    write_cache(csv_text)
+    return csv_text
+
+
+def fetch_monthly_cpi() -> dict[int, dict[int, float]]:
+    """CPI series (cached for a day). Returns {year: {month: cpi}}."""
+    csv_text = fetch_cpi_csv()
 
     monthly: dict[int, dict[int, float]] = {}
     reader = csv.DictReader(csv_text.splitlines())
