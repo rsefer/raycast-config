@@ -9,6 +9,15 @@
     "Productivity"
   ],
   "license": "MIT",
+  "preferences": [
+    {
+      "name": "vaultPath",
+      "title": "Vault Folder",
+      "description": "Your Obsidian vault. Leave empty to use the vault Obsidian has open.",
+      "type": "directory",
+      "required": false
+    }
+  ],
   "commands": [
     {
       "name": "open-note",

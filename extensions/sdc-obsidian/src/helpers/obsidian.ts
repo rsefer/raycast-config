@@ -1,4 +1,4 @@
-import { open } from "@raycast/api";
+import { getPreferenceValues, open } from "@raycast/api";
 import fs from "fs";
 import path from "path";
 import { homedir } from "os";
@@ -10,23 +10,54 @@ export interface ObsidianNote {
   modifiedTime: number;
 }
 
+const OBSIDIAN_CONFIG_PATH = path.join(homedir(), "Library", "Application Support", "obsidian", "obsidian.json");
+
+function isDirectory(location: string | undefined): location is string {
+  try {
+    return Boolean(location) && fs.statSync(location as string).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Obsidian records every vault it knows about; prefer the one that's open, then the most recently added.
+function findVaultFromObsidianConfig(): string | null {
+  try {
+    const config = JSON.parse(fs.readFileSync(OBSIDIAN_CONFIG_PATH, "utf8")) as {
+      vaults?: Record<string, { path?: string; ts?: number; open?: boolean }>;
+    };
+    const vaults = Object.values(config.vaults ?? {}).filter((vault) => isDirectory(vault.path));
+    vaults.sort((a, b) => Number(b.open ?? false) - Number(a.open ?? false) || (b.ts ?? 0) - (a.ts ?? 0));
+    return vaults[0]?.path ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function findVaultPath(): string | null {
+  // 1. An explicit preference always wins.
+  const { vaultPath } = getPreferenceValues<Preferences>();
+  if (isDirectory(vaultPath)) {
+    return vaultPath;
+  }
+
+  // 2. Whatever vault Obsidian itself has registered.
+  const fromConfig = findVaultFromObsidianConfig();
+  if (fromConfig) {
+    return fromConfig;
+  }
+
+  // 3. Common locations, as a last resort.
   const homeDir = homedir();
   const possibleLocations = [
     path.join(homeDir, "Vault"),
     path.join(homeDir, "Documents", "Vault"),
     path.join(homeDir, "Documents", "Obsidian"),
     path.join(homeDir, "Obsidian"),
-		path.join(homeDir, "Library", "Mobile Documents", "com~apple~CloudDocs", "Notes"),
+    path.join(homeDir, "Library", "Mobile Documents", "com~apple~CloudDocs", "Notes"),
   ];
 
-  for (const location of possibleLocations) {
-    if (fs.existsSync(location) && fs.statSync(location).isDirectory()) {
-      return location;
-    }
-  }
-
-  return null;
+  return possibleLocations.find(isDirectory) ?? null;
 }
 
 function getMarkdownFiles(dir: string, baseDir: string = dir): ObsidianNote[] {
@@ -68,7 +99,7 @@ export async function getObsidianNotes(): Promise<ObsidianNote[]> {
   const vaultPath = findVaultPath();
   if (!vaultPath) {
     throw new Error(
-      "Obsidian vault not found. Please ensure your vault is at ~/Vault, ~/Documents/Vault, ~/Documents/Obsidian, or ~/Obsidian"
+      "Obsidian vault not found. Set the Vault Folder preference, or open a vault in Obsidian so it can be detected."
     );
   }
   const notes = getMarkdownFiles(vaultPath);
