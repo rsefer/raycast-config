@@ -93,6 +93,12 @@
       "mode": "no-view"
     },
     {
+      "name": "recent-entries",
+      "title": "Recent Entries",
+      "description": "Review, edit or delete recent time entries",
+      "mode": "view"
+    },
+    {
       "name": "invoice",
       "title": "Invoice",
       "description": "Invoice a client",

@@ -12,6 +12,16 @@ const CACHE_KEY = 'sdc-timer-clients';
 const CACHE_TTL_MS = 12 * 60 * 60 * 1_000;
 const FETCH_TIMEOUT_MS = 15_000;
 
+/** Whatever client list is cached (of any age), without touching the network. For display names only. */
+export function getCachedClients(): Client[] {
+	try {
+		const cachedResponse = cache.get(CACHE_KEY);
+		return cachedResponse ? (JSON.parse(cachedResponse) as CacheClients).clients : [];
+	} catch {
+		return [];
+	}
+}
+
 export async function getClients(forceRefresh: Boolean = false) {
 	const cachedResponse = cache.get(CACHE_KEY);
 	const cached: CacheClients | null = cachedResponse ? JSON.parse(cachedResponse) : null;

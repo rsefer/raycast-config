@@ -39,3 +39,19 @@ export type Timer = {
 		long: string | null;
 	};
 };
+
+/** One row of the hours CSV (client id, client name, minutes, timestamp, date). */
+export type HourEntry = {
+	clientId: number;
+	clientName: string;
+	/** Negative values are corrections. */
+	minutes: number;
+	/** HH:mm:ss */
+	time: string;
+	/** YYYY-MM-DD */
+	date: string;
+	/** The exact line as stored, used to find the row again when editing or deleting. */
+	raw: string;
+	/** Position in the file (line index), a tiebreaker when identical lines exist. */
+	lineIndex: number;
+};
