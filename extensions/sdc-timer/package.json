@@ -74,6 +74,24 @@
       "default": "4",
       "placeholder": "4",
       "required": false
+    },
+    {
+      "name": "invoiceReminderDays",
+      "title": "Invoice Reminder (Days)",
+      "description": "Client Dashboard flags a client once their oldest unbilled time is this many days old. Leave blank or 0 to turn off.",
+      "type": "textfield",
+      "default": "30",
+      "placeholder": "30",
+      "required": false
+    },
+    {
+      "name": "invoiceReminderAmount",
+      "title": "Invoice Reminder (Amount)",
+      "description": "Client Dashboard flags a client once their unbilled time is worth this much. Leave blank or 0 to turn off.",
+      "type": "textfield",
+      "default": "",
+      "placeholder": "1000",
+      "required": false
     }
   ],
   "commands": [
@@ -105,6 +123,12 @@
       "name": "hours-summary",
       "title": "Hours Summary",
       "description": "Hours by client for the week or month, and unbilled hours since the last invoice",
+      "mode": "view"
+    },
+    {
+      "name": "client-dashboard",
+      "title": "Client Dashboard",
+      "description": "Each client's month so far against a budget, unbilled time, and who is due an invoice",
       "mode": "view"
     },
     {
