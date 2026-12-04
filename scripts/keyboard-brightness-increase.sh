@@ -2,7 +2,7 @@
 
 # Required parameters:
 # @raycast.schemaVersion 1
-# @raycast.title Decrease Keyboard Brightness
+# @raycast.title Keyboard Brightness - Increase
 # @raycast.mode silent
 
 # Optional parameters:
@@ -13,4 +13,4 @@
 # @raycast.authorURL https://raycast.com/rsefer
 
 source "$(dirname "${BASH_SOURCE[0]}")/.keyboard-brightness-lib.sh"
-keyboard_brightness down
+keyboard_brightness up
