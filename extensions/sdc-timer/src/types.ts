@@ -20,7 +20,6 @@ export type Client = {
 	created_at?: string;
 	lastEntryDateTime: string;
 	archived?: boolean;
-	accessories: Array<any>;
 };
 
 export type CacheClients = {

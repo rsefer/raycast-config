@@ -34,47 +34,35 @@ export default function Command(context: LaunchProps) {
 	}
 	const [searchText, setSearchText] = useState("");
   const [searchFilter, setSearchFilter] = useState<FilterValue>( 'active');
-  let { data, isLoading } = usePromise(getClients);
-	let { data: clientsFromHours, isLoading: hoursLoading } = usePromise(getClientsFromHoursFile);
+  const { data, isLoading } = usePromise(getClients);
+	const { data: clientsFromHours, isLoading: hoursLoading } = usePromise(getClientsFromHoursFile);
 	const ONE_YEAR = 1000 * 60 * 60 * 24 * 365;
 	const YEARS_AGO = 2;
 	const PAST_COMPARISON = new Date(Date.now() - ONE_YEAR * YEARS_AGO);
-	if (data) {
-		if (searchFilter == 'active') {
-			data = data.filter((client: Client) => {
-				const activityDate = client.mostRecentActivityDate || client.created_at;
-				const isRecentlyActive = activityDate ? new Date(activityDate) > PAST_COMPARISON : false;
-				const hasHoursEntry = clientsFromHours?.has(client.id) || false;
-				return isRecentlyActive || hasHoursEntry;
-			});
-		} else if (searchFilter == 'archived') {
-			data = data.filter((client: Client) => {
-				const activityDate = client.mostRecentActivityDate || client.created_at;
-				const isRecentlyActive = activityDate ? new Date(activityDate) > PAST_COMPARISON : false;
-				const hasHoursEntry = clientsFromHours?.has(client.id) || false;
-				return !isRecentlyActive && !hasHoursEntry;
-			});
-		}
-		for (var client of data) {
-			client.accessories = [];
+	const isActive = (client: Client) => {
+		const activityDate = client.mostRecentActivityDate || client.created_at;
+		const isRecentlyActive = activityDate ? new Date(activityDate) > PAST_COMPARISON : false;
+		const hasHoursEntry = clientsFromHours?.has(client.id) || false;
+		return isRecentlyActive || hasHoursEntry;
+	};
+
+	const clients = (data ?? [])
+		.filter((client: Client) => {
+			if (searchFilter == 'active') { return isActive(client); }
+			if (searchFilter == 'archived') { return !isActive(client); }
+			return true;
+		})
+		// Build accessories alongside the client instead of mutating the shared objects.
+		.map((client: Client) => {
+			const accessories: List.Item.Accessory[] = [];
 			if (client.minutes) {
-				client.accessories.push({
-					tag: {
-						value: client.timeFormatted,
-						color: Color.Blue
-					}
-				});
+				accessories.push({ tag: { value: client.timeFormatted, color: Color.Blue } });
 			}
 			if (workingTimerType == 'invoice') {
-				client.accessories.push({
-					tag: {
-						value: client.currentrate ? `$${client.currentrate}` : '----',
-						color: Color.Green
-					}
-				});
+				accessories.push({ tag: { value: client.currentrate ? `$${client.currentrate}` : '----', color: Color.Green } });
 			}
-		}
-	}
+			return { client, accessories };
+		});
 
 	const sharedProps: ComponentProps<typeof List> = {
     searchBarPlaceholder: "Search clients",
@@ -99,14 +87,14 @@ export default function Command(context: LaunchProps) {
         </List.Dropdown>
       }
     >
-      {data?.map((item: Client, index: number) => (
+      {clients.map(({ client, accessories }) => (
         <List.Item
-					key={item.id}
-					title={item.name}
-					subtitle={item.contact}
-					keywords={[item.contact]}
-					accessories={item.accessories}
-					actions={<Actions item={item} timerType={workingTimerType} />}
+					key={client.id}
+					title={client.name}
+					subtitle={client.contact}
+					keywords={[client.contact]}
+					accessories={accessories}
+					actions={<Actions item={client} timerType={workingTimerType} />}
 				/>
       ))}
     </List>
