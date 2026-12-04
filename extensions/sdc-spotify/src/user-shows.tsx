@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
 import { getShowEpisodes } from "./api/show-episodes";
 import { getAllUserShows, SimplifiedShow } from "./api/user-shows";
+import { queueUnplayedEpisodes } from "./helpers/queue-unplayed";
 import { openSpotifyUri } from "./helpers/spotify-applescript";
+import { ShowEpisodesView } from "./show-episodes-view";
 import { chunkArray } from "./helpers/chunk-array";
 
 type ViewState = {
@@ -135,6 +137,13 @@ export default function UserShowsCommand() {
             icon={show.images?.[0]?.url ? { source: show.images[0].url } : Icon.Microphone}
             actions={
               <ActionPanel>
+                <Action.Push title="View Episodes" icon={Icon.List} target={<ShowEpisodesView show={show} />} />
+                <Action
+                  title="Queue Unplayed Episodes"
+                  icon={Icon.Plus}
+                  shortcut={{ modifiers: ["cmd", "shift"], key: "a" }}
+                  onAction={() => void queueUnplayedEpisodes(show)}
+                />
                 {show.uri ? (
                   <Action
                     title="Open in Spotify"
