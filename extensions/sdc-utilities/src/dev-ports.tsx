@@ -1,7 +1,7 @@
 import { Action, ActionPanel, Alert, Color, Icon, List, Toast, confirmAlert, showToast } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useMemo, useState } from "react";
-import { PortProcess, formatUptime, isProjectDirectory, listPortProcesses, stopProcess, tildify } from "./helpers/ports";
+import { PortProcess, formatUptime, isProjectDirectory, listPortProcesses, projectLabel, stopProcess, tildify } from "./helpers/ports";
 
 type Filter = "dev" | "all";
 
@@ -65,9 +65,10 @@ export default function Command() {
             key={`${item.pid}-${item.port}`}
             icon={{ source: Icon.Network, tintColor: item.scope === "local" ? Color.Green : Color.Orange }}
             title={`:${item.port}`}
-            subtitle={item.cwd && isProjectDirectory(item.cwd) ? `${item.command} · ${tildify(item.cwd)}` : item.command}
-            keywords={[String(item.pid), item.args ?? "", item.cwd ?? ""]}
+            subtitle={item.project ? `${item.command} · ${projectLabel(item.project, item.cwd)}` : item.command}
+            keywords={[String(item.pid), item.args ?? "", item.cwd ?? "", item.project?.name ?? ""]}
             accessories={[
+              ...(item.cwd && item.project ? [{ icon: Icon.Folder, tooltip: tildify(item.cwd) }] : []),
               ...(item.scope === "network" ? [{ tag: { value: "Network", color: Color.Orange }, tooltip: `Listening on ${item.address}, reachable from other devices` }] : []),
               { text: formatUptime(item.uptimeSeconds), tooltip: "Running for" },
             ]}

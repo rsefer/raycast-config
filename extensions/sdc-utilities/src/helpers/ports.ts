@@ -1,5 +1,7 @@
 import { execFile } from "child_process";
+import { promises as fs } from "fs";
 import os from "os";
+import path from "path";
 import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
@@ -14,9 +16,18 @@ export type Listener = {
   address: string;
 };
 
+export type Project = {
+  /** The project folder's name, e.g. "my-app". */
+  name: string;
+  /** Absolute path of the project folder. */
+  root: string;
+};
+
 export type PortProcess = Listener & {
   /** Working directory of the process, which for a dev server is usually the project. */
   cwd: string | null;
+  /** The project that directory belongs to; null when it isn't somewhere you keep projects. */
+  project: Project | null;
   /** Full command line. */
   args: string | null;
   uptimeSeconds: number | null;
@@ -132,12 +143,69 @@ export async function listPortProcesses(): Promise<PortProcess[]> {
   ]);
   const cwds = parseCwds(cwdOutput);
   const processes = parsePs(psOutput);
-  return listeners.map((listener) => ({
+  const projects = new Map<string, Promise<Project | null>>();
+  const projectFor = (cwd: string | null) => {
+    if (!cwd) {
+      return Promise.resolve(null);
+    }
+    if (!projects.has(cwd)) {
+      projects.set(cwd, findProject(cwd));
+    }
+    return projects.get(cwd)!;
+  };
+  return Promise.all(listeners.map(async (listener) => ({
     ...listener,
     cwd: cwds.get(listener.pid) ?? null,
+    project: await projectFor(cwds.get(listener.pid) ?? null),
     args: processes.get(listener.pid)?.args ?? null,
     uptimeSeconds: processes.get(listener.pid)?.uptimeSeconds ?? null,
-  }));
+  })));
+}
+
+// Files that mark the top of a project, for when there's no git repository around it.
+const PROJECT_MARKERS = ["package.json", "composer.json", "pyproject.toml", "Gemfile", "go.mod", "Cargo.toml"];
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await fs.access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The project a directory belongs to, so a server started in `my-app/web` is still "my-app". Walks up to the
+ * enclosing git repository (so a monorepo's servers group together); without one, to the nearest folder that
+ * looks like a project; failing both, the directory itself. Never leaves your home folder.
+ */
+export async function findProject(cwd: string | null, home: string = os.homedir()): Promise<Project | null> {
+  if (!cwd || !isProjectDirectory(cwd, home)) {
+    return null;
+  }
+  const ancestors: string[] = [];
+  for (let dir = cwd; dir.startsWith(`${home}/`); dir = path.dirname(dir)) {
+    ancestors.push(dir);
+  }
+  for (const dir of ancestors) {
+    if (await exists(path.join(dir, ".git"))) {
+      return { name: path.basename(dir), root: dir };
+    }
+  }
+  for (const dir of ancestors) {
+    for (const marker of PROJECT_MARKERS) {
+      if (await exists(path.join(dir, marker))) {
+        return { name: path.basename(dir), root: dir };
+      }
+    }
+  }
+  return { name: path.basename(cwd), root: cwd };
+}
+
+/** "my-app" or, for a server started in a subfolder, "my-app/web". */
+export function projectLabel(project: Project, cwd: string | null): string {
+  const subpath = cwd ? path.relative(project.root, cwd) : "";
+  return subpath && !subpath.startsWith("..") ? `${project.name}/${subpath}` : project.name;
 }
 
 /** A project-ish directory: somewhere under your home folder, and not a Library/app-support location. */
