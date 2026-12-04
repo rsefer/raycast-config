@@ -28,10 +28,15 @@ export async function getEpisodesDetails(episodeIds: string[]): Promise<Map<stri
 
   for (const chunk of chunks) {
     const promises = chunk.map(async (episodeId) => {
-			return await spotifyRequest(`episodes/${encodeURIComponent(episodeId)}`);
+      try {
+        return await spotifyRequest<EpisodeDetail>(`episodes/${encodeURIComponent(episodeId)}`);
+      } catch {
+        // Resume points are a nice-to-have; one bad episode shouldn't fail the whole list.
+        return null;
+      }
     });
 
-    const episodes = await Promise.all(promises) as EpisodeDetail[];
+    const episodes = await Promise.all(promises);
 
     for (const episode of episodes) {
       if (episode?.id) {

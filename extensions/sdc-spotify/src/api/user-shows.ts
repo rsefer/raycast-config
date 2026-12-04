@@ -1,4 +1,4 @@
-import { apiBase, spotifyRequest, error404 } from "../helpers/spotify-client";
+import { apiBase, spotifyRequest, SpotifyApiError } from "../helpers/spotify-client";
 
 const DEFAULT_LIMIT = 50;
 
@@ -70,14 +70,16 @@ async function getAudiobookIds(ids: string[]) {
 
 	for (const chunk of chunks) {
 		const promises = chunk.map(async (audiobookId) => {
-			const response = await spotifyRequest(`audiobooks/${encodeURIComponent(audiobookId)}`);
-
-			if (response === error404) { // If the request fails (e.g., 404 Not Found), we assume it's not an audiobook and skip it.
-				return null;
+			try {
+				const data = await spotifyRequest<{ id: string }>(`audiobooks/${encodeURIComponent(audiobookId)}`);
+				return data.id;
+			} catch (error) {
+				// A 404 means "not an audiobook" (it's a podcast). Anything else is a real failure.
+				if (error instanceof SpotifyApiError && error.status === 404) {
+					return null;
+				}
+				throw error;
 			}
-
-			const data = response as { id: string };
-			return data.id;
 		});
 
 		const results = await Promise.all(promises);

@@ -2,9 +2,20 @@ import { getSpotifyAccessToken } from "../api/oauth";
 
 export const apiBase = "https://api.spotify.com/v1/";
 
-export const error404 = new Error("Not found");
+export class SpotifyApiError extends Error {
+	status: number;
 
-export async function spotifyRequest(path: string) {
+	constructor(status: number, statusText: string) {
+		super(`Spotify API request failed with status ${status}: ${statusText}`);
+		this.name = "SpotifyApiError";
+		this.status = status;
+	}
+}
+
+// Throws SpotifyApiError on any non-200 so callers can't mistake a failure for data
+// (an Error object has no `items`, which used to read as "an empty list" and got cached).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function spotifyRequest<T = any>(path: string): Promise<T> {
 	if (!path) {
 		throw new Error("Path is required for spotifyRequest");
 	}
@@ -15,12 +26,9 @@ export async function spotifyRequest(path: string) {
 		}
 	});
 	if (response.status !== 200) {
-		if (response.status === 404) {
-			return error404;
-		}
-		return new Error(`Spotify API request failed with status ${response.status}: ${response.statusText}`);
+		throw new SpotifyApiError(response.status, response.statusText);
 	}
-	return await response.json();
+	return (await response.json()) as T;
 }
 
 export async function spotifyPost(path: string, body?: Record<string, unknown>) {
