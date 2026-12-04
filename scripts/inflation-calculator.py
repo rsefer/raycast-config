@@ -72,7 +72,8 @@ def parse_args(argv: list[str]) -> tuple[int, int, float]:
     return start_year_i, end_year_i, amount_f
 
 
-def fetch_cpi_for_year(year: int) -> float:
+def fetch_monthly_cpi() -> dict[int, dict[int, float]]:
+    """Download FRED's CPI series once. Returns {year: {month: cpi}}."""
     # Use FRED's public CPI CSV feed (no API key required).
     fred_csv_url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS"
     try:
@@ -81,7 +82,7 @@ def fetch_cpi_for_year(year: int) -> float:
     except (URLError, TimeoutError, ValueError):
         raise RuntimeError("Error: could not fetch CPI data from FRED. Try again later.")
 
-    monthly_by_year: dict[int, list[float]] = {}
+    monthly: dict[int, dict[int, float]] = {}
     reader = csv.DictReader(csv_text.splitlines())
     for row in reader:
         values = list(row.values())
@@ -93,26 +94,39 @@ def fetch_cpi_for_year(year: int) -> float:
         if not date_value or not cpi_value or cpi_value == ".":
             continue
 
-        year_value = date_value.split("-", 1)[0]
-        if not year_value.isdigit():
+        parts = date_value.split("-")
+        if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
             continue
 
-        parsed_year = int(year_value)
-        monthly_by_year.setdefault(parsed_year, []).append(float(cpi_value))
+        monthly.setdefault(int(parts[0]), {})[int(parts[1])] = float(cpi_value)
 
-    values = monthly_by_year.get(year)
-    if not values:
+    return monthly
+
+
+def cpi_for_year(monthly: dict[int, dict[int, float]], year: int) -> tuple[float, str | None]:
+    """CPI for a year, plus a note if it isn't a plain annual average.
+
+    A full year is the average of its 12 months. A year still in progress would average only
+    the months so far (understating its price level), so use its latest month instead.
+    """
+    months = monthly.get(year)
+    if not months:
         raise RuntimeError(f"Error: CPI data unavailable for year {year}.")
 
-    return sum(values) / len(values)
+    if len(months) < 12:
+        latest_month = max(months)
+        return months[latest_month], f"{year} uses the latest available month ({year}-{latest_month:02d})"
+
+    return sum(months.values()) / len(months), None
 
 
 def main() -> None:
     start_year, end_year, amount = parse_args(sys.argv[1:])
 
     try:
-        start_cpi = fetch_cpi_for_year(start_year)
-        end_cpi = fetch_cpi_for_year(end_year)
+        monthly = fetch_monthly_cpi()
+        start_cpi, start_note = cpi_for_year(monthly, start_year)
+        end_cpi, end_note = cpi_for_year(monthly, end_year)
     except RuntimeError as exc:
         fail(str(exc))
 
@@ -138,6 +152,10 @@ def main() -> None:
     print(f"| {green}{str(end_year):<{year_width}}{reset} | {purple}{after_amount:>{amount_width}}{reset} |")
     print(divider)
     print(f"\n{purple}{inflation_pct:.2f}%{reset} inflation")
+
+    notes = [note for note in dict.fromkeys([start_note, end_note]) if note]
+    for note in notes:
+        print(f"Note: {note}.")
 
 
 if __name__ == "__main__":
