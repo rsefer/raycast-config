@@ -93,6 +93,12 @@
       "mode": "no-view"
     },
     {
+      "name": "hours-summary",
+      "title": "Hours Summary",
+      "description": "Hours by client for the week or month, and unbilled hours since the last invoice",
+      "mode": "view"
+    },
+    {
       "name": "recent-entries",
       "title": "Recent Entries",
       "description": "Review, edit or delete recent time entries",
