@@ -17,6 +17,13 @@
       "description": "Generate a random Latin paragraph (lorem ipsum) and paste it into the focused application",
       "mode": "no-view",
 			"keywords": ["latin", "lorem", "ipsum"]
+    },
+    {
+      "name": "dev-ports",
+      "title": "Dev Ports",
+      "description": "See what's listening on your local ports, open it, or stop it",
+      "mode": "view",
+      "keywords": ["port", "ports", "localhost", "server", "kill", "lsof"]
     }
   ],
   "dependencies": {
