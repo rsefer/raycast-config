@@ -4,6 +4,7 @@ import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
 import { getShowEpisodes } from "./api/show-episodes";
 import { getAllUserShows, SimplifiedShow } from "./api/user-shows";
 import { openSpotifyUri } from "./helpers/spotify-applescript";
+import { chunkArray } from "./helpers/chunk-array";
 
 type ViewState = {
   isLoading: boolean;
@@ -21,14 +22,6 @@ const CACHE_KEY = "spotify-podcasts-user-shows";
 const DATES_CACHE_KEY = "spotify-podcasts-latest-episode-dates";
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const SHOW_BATCH_SIZE = 10;
-
-function chunkArray<T>(items: T[], size: number) {
-  const chunks: T[][] = [];
-  for (let index = 0; index < items.length; index += size) {
-    chunks.push(items.slice(index, index + size));
-  }
-  return chunks;
-}
 
 export default function UserShowsCommand() {
   const [state, setState] = useState<ViewState>({ isLoading: true, shows: [], latestEpisodeDates: new Map() });

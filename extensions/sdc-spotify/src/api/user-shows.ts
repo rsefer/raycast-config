@@ -1,5 +1,6 @@
 import { apiBase, spotifyRequest, SpotifyApiError } from "../helpers/spotify-client";
 import { getCacheEntry, setCacheEntry } from "./cache";
+import { chunkArray } from "../helpers/chunk-array";
 
 const DEFAULT_LIMIT = 50;
 
@@ -54,16 +55,6 @@ type FetchPageOptions = {
 	market?: string;
 	url?: string;
 };
-
-function chunkArray<T>(items: T[], size: number) {
-	const chunks: T[][] = [];
-
-	for (let index = 0; index < items.length; index += size) {
-		chunks.push(items.slice(index, index + size));
-	}
-
-	return chunks;
-}
 
 // Whether an ID is an audiobook never changes, so remember each answer permanently
 // instead of re-probing every saved show on every (15-minute) refresh.

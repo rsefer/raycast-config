@@ -1,20 +1,16 @@
 import { Action, ActionPanel, Color, Icon, List, Toast, showToast } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
-import { getEpisodesDetails } from "./api/episode-details";
 import { addToQueue } from "./api/queue";
-import { getShowEpisodes, SimplifiedEpisode } from "./api/show-episodes";
-import { getAllUserEpisodes } from "./api/user-episodes";
-import { getAllUserShows, SimplifiedShow } from "./api/user-shows";
+import {
+  EPISODES_CACHE_KEY as CACHE_KEY,
+  EpisodeListItem,
+  EpisodesCache,
+  isValidEpisodeItem,
+  loadPodcastData,
+  sortEpisodeItems,
+} from "./api/podcast-data";
 import { openSpotifyUri, playSpotifyUri } from "./helpers/spotify-applescript";
-
-type EpisodeListItem = {
-  episode: SimplifiedEpisode;
-  showName?: string;
-  showUrl?: string;
-  showUri?: string;
-  isSaved?: boolean;
-};
 
 type ViewState = {
   isLoading: boolean;
@@ -31,24 +27,7 @@ const filters = {
 
 type FilterValue = keyof typeof filters;
 
-const SHOW_BATCH_SIZE = 5;
-const EPISODES_PER_SHOW = 3;
-const CACHE_KEY = "spotify-podcasts-recent-episodes";
 const CACHE_TTL_MS = 5 * 60 * 1000;
-
-function chunkArray<T>(items: T[], size: number) {
-  const chunks: T[][] = [];
-
-  for (let index = 0; index < items.length; index += size) {
-    chunks.push(items.slice(index, index + size));
-  }
-
-  return chunks;
-}
-
-function isValidEpisodeItem(item: EpisodeListItem | null | undefined): item is EpisodeListItem {
-  return Boolean(item?.episode && item.episode.id && item.episode.name);
-}
 
 export default function RecentEpisodesCommand() {
   const [state, setState] = useState<ViewState>({
@@ -59,8 +38,8 @@ export default function RecentEpisodesCommand() {
   const [searchFilter, setSearchFilter] = useState<FilterValue>("all");
 
   const loadEpisodes = useCallback(async (forceRefresh = false) => {
-    let cachedValue: { savedEpisodes: EpisodeListItem[]; recentEpisodes: EpisodeListItem[] } | null = null;
-    const cachedEntry = await getCacheEntry<typeof cachedValue>(CACHE_KEY);
+    let cachedValue: EpisodesCache | null = null;
+    const cachedEntry = await getCacheEntry<EpisodesCache>(CACHE_KEY);
     const cacheIsFresh = cachedEntry ? isCacheFresh(cachedEntry, CACHE_TTL_MS) : false;
 
     if (cachedEntry) {
@@ -83,89 +62,10 @@ export default function RecentEpisodesCommand() {
     setState((previous) => ({ ...previous, isLoading: true }));
 
     try {
-      const [{ items: shows }, { items: savedEpisodes }] = await Promise.all([
-        getAllUserShows(),
-        getAllUserEpisodes(),
-      ]);
+      const { savedEpisodes, recentEpisodes } = await loadPodcastData();
 
-      const cleanedSavedEpisodes = savedEpisodes.filter((episode) => episode.id && episode.name);
-      const savedEpisodeItems: EpisodeListItem[] = cleanedSavedEpisodes.map((episode) => ({
-        episode,
-        showName: episode.show?.name,
-        showUrl: episode.show?.external_urls?.spotify,
-        showUri: episode.show?.uri,
-        isSaved: true,
-      }));
-      const savedById = new Map(cleanedSavedEpisodes.map((episode) => [episode.id, episode]));
-      const savedIds = new Set(cleanedSavedEpisodes.map((episode) => episode.id));
-
-      const recentEpisodeItems: EpisodeListItem[] = [];
-      const batches = chunkArray(shows, SHOW_BATCH_SIZE);
-
-      for (const batch of batches) {
-        const batchResults = await Promise.all(
-          batch.map(async (show) => {
-            try {
-              const response = await getShowEpisodes({ showId: show.id, limit: EPISODES_PER_SHOW });
-              return (response.items ?? []).map((episode) => ({
-                show,
-                episode,
-              }));
-            } catch (error) {
-              return [];
-            }
-          }),
-        );
-
-        for (const result of batchResults) {
-          for (const entry of result) {
-            if (entry.episode?.id && entry.episode.name) {
-              recentEpisodeItems.push({
-                episode: entry.episode,
-                showName: entry.show.name,
-                showUrl: entry.show.external_urls?.spotify,
-                showUri: entry.show.uri,
-                isSaved: savedIds.has(entry.episode.id),
-              });
-            }
-          }
-        }
-      }
-
-      // Fetch episode details to get resume_point data
-      const allEpisodeIds = [
-        ...cleanedSavedEpisodes.map((e) => e.id),
-        ...recentEpisodeItems.map((e) => e.episode.id),
-      ];
-      const episodeDetailsMap = await getEpisodesDetails(allEpisodeIds);
-
-      // Merge resume_point into saved episodes
-      const savedEpisodeItemsWithDetails = savedEpisodeItems.map((item) => {
-        const details = episodeDetailsMap.get(item.episode.id);
-        return {
-          ...item,
-          episode: details ? { ...item.episode, resume_point: details.resume_point } : item.episode,
-        };
-      });
-
-      // Merge resume_point into recent episodes (preserve showUri)
-      const recentEpisodeItemsWithDetails = recentEpisodeItems.map((item) => {
-        const details = episodeDetailsMap.get(item.episode.id);
-        return {
-          ...item,
-          episode: details ? { ...item.episode, resume_point: details.resume_point } : item.episode,
-        };
-      });
-
-      setState({
-        isLoading: false,
-        savedEpisodes: savedEpisodeItemsWithDetails,
-        recentEpisodes: recentEpisodeItemsWithDetails,
-      });
-      await setCacheEntry(CACHE_KEY, {
-        savedEpisodes: savedEpisodeItemsWithDetails,
-        recentEpisodes: recentEpisodeItemsWithDetails,
-      });
+      setState({ isLoading: false, savedEpisodes, recentEpisodes });
+      await setCacheEntry(CACHE_KEY, { savedEpisodes, recentEpisodes });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 
@@ -185,63 +85,8 @@ export default function RecentEpisodesCommand() {
     void loadEpisodes();
   }, []);
 
-  const sortedSavedEpisodes = useMemo(() => {
-    const oneMonthAgo = new Date();
-    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-
-    return [...state.savedEpisodes]
-      .filter(isValidEpisodeItem)
-      .filter((item) => {
-        // Exclude episodes that are fully played AND older than 1 month
-        const isFullyPlayed = item.episode.resume_point?.fully_played;
-        const releaseDate = item.episode.release_date ? new Date(item.episode.release_date) : null;
-        const isOlderThanMonth = releaseDate ? releaseDate < oneMonthAgo : false;
-
-        return !(isFullyPlayed && isOlderThanMonth);
-      })
-      .sort((a, b) => {
-        // First, prioritize unfinished episodes
-        const aFinished = a.episode.resume_point?.fully_played ?? false;
-        const bFinished = b.episode.resume_point?.fully_played ?? false;
-        if (aFinished !== bFinished) {
-          return aFinished ? 1 : -1; // Unfinished first
-        }
-
-        // Then sort by date (newest first)
-        const aDate = a.episode.release_date ? new Date(a.episode.release_date).getTime() : 0;
-        const bDate = b.episode.release_date ? new Date(b.episode.release_date).getTime() : 0;
-        return bDate - aDate;
-      });
-  }, [state.savedEpisodes]);
-
-  const sortedRecentEpisodes = useMemo(() => {
-    const oneMonthAgo = new Date();
-    oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-
-    return [...state.recentEpisodes]
-      .filter(isValidEpisodeItem)
-      .filter((item) => {
-        // Exclude episodes that are fully played AND older than 1 month
-        const isFullyPlayed = item.episode.resume_point?.fully_played;
-        const releaseDate = item.episode.release_date ? new Date(item.episode.release_date) : null;
-        const isOlderThanMonth = releaseDate ? releaseDate < oneMonthAgo : false;
-
-        return !(isFullyPlayed && isOlderThanMonth);
-      })
-      .sort((a, b) => {
-        // First, prioritize unfinished episodes
-        const aFinished = a.episode.resume_point?.fully_played ?? false;
-        const bFinished = b.episode.resume_point?.fully_played ?? false;
-        if (aFinished !== bFinished) {
-          return aFinished ? 1 : -1; // Unfinished first
-        }
-
-        // Then sort by date (newest first)
-        const aDate = a.episode.release_date ? new Date(a.episode.release_date).getTime() : 0;
-        const bDate = b.episode.release_date ? new Date(b.episode.release_date).getTime() : 0;
-        return bDate - aDate;
-      });
-  }, [state.recentEpisodes]);
+  const sortedSavedEpisodes = useMemo(() => sortEpisodeItems(state.savedEpisodes), [state.savedEpisodes]);
+  const sortedRecentEpisodes = useMemo(() => sortEpisodeItems(state.recentEpisodes), [state.recentEpisodes]);
 
   const emptyTitle = state.error ? "Unable to load episodes" : "No recent episodes";
   const emptyDescription = state.error
