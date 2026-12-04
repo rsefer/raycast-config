@@ -202,6 +202,18 @@ export async function findProject(cwd: string | null, home: string = os.homedir(
   return { name: path.basename(cwd), root: cwd };
 }
 
+/** One entry per process (not per port) that belongs to the project, in port order. */
+export function processesInProject(processes: PortProcess[], project: Project): PortProcess[] {
+  const seen = new Set<number>();
+  return processes.filter((item) => {
+    if (item.project?.root !== project.root || seen.has(item.pid)) {
+      return false;
+    }
+    seen.add(item.pid);
+    return true;
+  });
+}
+
 /** "my-app" or, for a server started in a subfolder, "my-app/web". */
 export function projectLabel(project: Project, cwd: string | null): string {
   const subpath = cwd ? path.relative(project.root, cwd) : "";

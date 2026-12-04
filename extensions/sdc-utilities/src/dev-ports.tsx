@@ -1,7 +1,7 @@
 import { Action, ActionPanel, Alert, Color, Icon, List, Toast, confirmAlert, showToast } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useMemo, useState } from "react";
-import { PortProcess, formatUptime, isProjectDirectory, listPortProcesses, projectLabel, stopProcess, tildify } from "./helpers/ports";
+import { PortProcess, Project, formatUptime, isProjectDirectory, listPortProcesses, processesInProject, projectLabel, stopProcess, tildify } from "./helpers/ports";
 
 type Filter = "dev" | "all";
 
@@ -47,6 +47,34 @@ export default function Command() {
     revalidate();
   };
 
+  const stopProject = async (project: Project) => {
+    const targets = processesInProject(data ?? [], project);
+    const ports = (pid: number) => (data ?? []).filter((item) => item.pid === pid).map((item) => `:${item.port}`).join(", ");
+    const confirmed = await confirmAlert({
+      title: `Quit ${targets.length} ${targets.length === 1 ? "process" : "processes"} in ${project.name}?`,
+      message: targets.map((item) => `${item.command} (${ports(item.pid)})`).join("\n"),
+      primaryAction: { title: "Quit All", style: Alert.ActionStyle.Destructive },
+    });
+    if (!confirmed) {
+      return;
+    }
+    const toast = await showToast({ style: Toast.Style.Animated, title: `Stopping ${project.name}` });
+    const results = await Promise.allSettled(targets.map((item) => stopProcess(item.pid)));
+    // A process that was already gone (ESRCH) is as good as stopped.
+    const stillRunning = results.filter(
+      (result) => result.status === "fulfilled" ? !result.value : (result.reason as NodeJS.ErrnoException).code !== "ESRCH",
+    ).length;
+    if (stillRunning === 0) {
+      toast.style = Toast.Style.Success;
+      toast.title = `Stopped ${targets.length} ${targets.length === 1 ? "process" : "processes"} in ${project.name}`;
+    } else {
+      toast.style = Toast.Style.Failure;
+      toast.title = `${stillRunning} of ${targets.length} still running`;
+      toast.message = "Use Force Quit on the ones that ignored the request.";
+    }
+    revalidate();
+  };
+
   return (
     <List
       isLoading={isLoading}
@@ -87,6 +115,14 @@ export default function Command() {
                   shortcut={{ modifiers: ["ctrl", "shift"], key: "x" }}
                   onAction={() => stop(item, true)}
                 />
+                {item.project && processesInProject(data ?? [], item.project).length > 1 && (
+                  <Action
+                    title={`Quit All in ${item.project.name}`}
+                    icon={{ source: Icon.XMarkCircle, tintColor: Color.Red }}
+                    shortcut={{ modifiers: ["ctrl", "opt"], key: "x" }}
+                    onAction={() => stopProject(item.project!)}
+                  />
+                )}
                 <ActionPanel.Section>
                   <Action.CopyToClipboard title="Copy URL" content={url} shortcut={{ modifiers: ["cmd"], key: "c" }} />
                   <Action.CopyToClipboard title="Copy Port" content={String(item.port)} shortcut={{ modifiers: ["cmd", "shift"], key: "c" }} />
