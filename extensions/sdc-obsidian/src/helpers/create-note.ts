@@ -1,6 +1,7 @@
 import { promises as fsp } from "fs";
 import path from "path";
-import { findVaultPath, isInside } from "./obsidian";
+import { open } from "@raycast/api";
+import { findVaultPath, isInside, openNoteInObsidian } from "./obsidian";
 
 export class NoteExistsError extends Error {
   notePath: string;
@@ -81,11 +82,9 @@ export async function getDefaultNewNoteFolder(): Promise<string> {
   }
 }
 
-/**
- * Creates `<folder>/<title>.md` in the vault and returns its vault-relative path. Never overwrites:
- * an existing note throws NoteExistsError.
- */
-export async function createNote({ title, folder, content }: { title: string; folder: string; content: string }): Promise<string> {
+type NoteTarget = { directory: string; fullPath: string; notePath: string };
+
+function resolveTarget({ title, folder }: { title: string; folder: string }): NoteTarget {
   const vaultPath = requireVault();
   const safeTitle = sanitizeNoteTitle(title);
   if (!safeTitle) {
@@ -96,18 +95,81 @@ export async function createNote({ title, folder, content }: { title: string; fo
   if (!isInside(vaultPath, directory)) {
     throw new Error("That folder is outside the vault.");
   }
-  await fsp.mkdir(directory, { recursive: true });
 
   const fullPath = path.join(directory, `${safeTitle}.md`);
-  const notePath = path.relative(vaultPath, fullPath);
+  return { directory, fullPath, notePath: path.relative(vaultPath, fullPath) };
+}
+
+const withTrailingNewline = (content: string) => (content && !content.endsWith("\n") ? `${content}\n` : content);
+
+/**
+ * Creates `<folder>/<title>.md` in the vault and returns its vault-relative path. Never overwrites:
+ * an existing note throws NoteExistsError.
+ */
+export async function createNote({ title, folder, content }: { title: string; folder: string; content: string }): Promise<string> {
+  const { directory, fullPath, notePath } = resolveTarget({ title, folder });
+  await fsp.mkdir(directory, { recursive: true });
   try {
     // "wx" fails if the file exists, so this can never clobber a note.
-    await fsp.writeFile(fullPath, content && !content.endsWith("\n") ? `${content}\n` : content, { encoding: "utf8", flag: "wx" });
+    await fsp.writeFile(fullPath, withTrailingNewline(content), { encoding: "utf8", flag: "wx" });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
       throw new NoteExistsError(notePath);
     }
     throw error;
+  }
+  return notePath;
+}
+
+// Beyond this the URI gets unwieldy, so big notes are written directly instead.
+const MAX_URI_LENGTH = 50_000;
+const OBSIDIAN_CREATE_TIMEOUT_MS = 20_000; // covers launching Obsidian and loading the vault
+const POLL_INTERVAL_MS = 150;
+
+async function exists(filePath: string): Promise<boolean> {
+  try {
+    await fsp.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Creates the note and opens it in Obsidian. Rather than writing the file and then asking Obsidian to open
+ * it (which can race Obsidian noticing the new file), hand Obsidian an obsidian://new request so Obsidian
+ * itself creates and opens that exact note. We still check for a collision first and create the folders,
+ * and wait for the file to appear so a failure is reported instead of lost. Very large notes fall back to
+ * writing the file and then opening it.
+ */
+export async function createNoteAndOpen({ title, folder, content }: { title: string; folder: string; content: string }): Promise<string> {
+  const { directory, fullPath, notePath } = resolveTarget({ title, folder });
+  if (await exists(fullPath)) {
+    throw new NoteExistsError(notePath);
+  }
+  await fsp.mkdir(directory, { recursive: true });
+
+  // `path` is a global absolute path (it picks the vault for us); the .md extension is left off, as in Obsidian's examples.
+  const params = [`path=${encodeURIComponent(fullPath.replace(/\.md$/, ""))}`];
+  if (content) {
+    params.push(`content=${encodeURIComponent(withTrailingNewline(content))}`);
+  }
+  const uri = `obsidian://new?${params.join("&")}`;
+
+  if (uri.length > MAX_URI_LENGTH) {
+    const written = await createNote({ title, folder, content });
+    await openNoteInObsidian(written);
+    return written;
+  }
+
+  await open(uri);
+
+  const deadline = Date.now() + OBSIDIAN_CREATE_TIMEOUT_MS;
+  while (!(await exists(fullPath))) {
+    if (Date.now() > deadline) {
+      throw new Error("Obsidian didn't create the note. Make sure Obsidian can open your vault. Your text is still in the form.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
   return notePath;
 }

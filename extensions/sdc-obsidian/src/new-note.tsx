@@ -1,7 +1,7 @@
 import { Action, ActionPanel, Clipboard, Form, Toast, getSelectedText, showHUD, showToast } from "@raycast/api";
 import { FormValidation, useForm, usePromise } from "@raycast/utils";
 import { useEffect } from "react";
-import { NoteExistsError, createNote, getDefaultNewNoteFolder, getVaultFolders, sanitizeNoteTitle } from "./helpers/create-note";
+import { NoteExistsError, createNote, createNoteAndOpen, getDefaultNewNoteFolder, getVaultFolders, sanitizeNoteTitle } from "./helpers/create-note";
 import { openNoteInObsidian } from "./helpers/obsidian";
 
 type FormValues = {
@@ -34,9 +34,17 @@ export default function NewNoteCommand() {
     },
     async onSubmit(form) {
       try {
-        const notePath = await createNote({ title: form.title, folder: form.folder === ROOT ? "" : form.folder, content: form.content });
+        const note = { title: form.title, folder: form.folder === ROOT ? "" : form.folder, content: form.content };
+        let notePath: string;
         if (form.open) {
-          await openNoteInObsidian(notePath);
+          const toast = await showToast({ style: Toast.Style.Animated, title: "Creating note in Obsidian…" });
+          try {
+            notePath = await createNoteAndOpen(note);
+          } finally {
+            await toast.hide();
+          }
+        } else {
+          notePath = await createNote(note);
         }
         await showHUD(`Created ${notePath}`);
       } catch (error) {
