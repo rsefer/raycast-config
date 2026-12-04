@@ -355,10 +355,13 @@ export default function RecentEpisodesCommand() {
     );
   };
 
-  const hasAnyEpisodes = sortedSavedEpisodes.length > 0 || sortedRecentEpisodes.length > 0;
+  // In the combined view, a saved episode already appears under "Saved Episodes",
+  // so don't list it a second time under its show.
+  const visibleRecentEpisodes =
+    searchFilter === "all" ? sortedRecentEpisodes.filter((item) => !item.isSaved) : sortedRecentEpisodes;
   const showSavedSection = (searchFilter === "all" || searchFilter === "saved") && sortedSavedEpisodes.length > 0;
   const showRecentSection =
-    (searchFilter === "all" || searchFilter === "subscribed") && sortedRecentEpisodes.length > 0;
+    (searchFilter === "all" || searchFilter === "subscribed") && visibleRecentEpisodes.length > 0;
   const showEmptyView = !state.isLoading && !showSavedSection && !showRecentSection;
 
   return (
@@ -384,7 +387,7 @@ export default function RecentEpisodesCommand() {
 			) : null}
       {showRecentSection ? (
         <List.Section title="Subscribed Episodes">
-          {sortedRecentEpisodes.map((item) => renderEpisodeItem(item))}
+          {visibleRecentEpisodes.map((item) => renderEpisodeItem(item))}
         </List.Section>
       ) : null}
       {showEmptyView ? (
