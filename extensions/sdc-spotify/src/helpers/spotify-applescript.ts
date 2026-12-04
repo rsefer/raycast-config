@@ -35,3 +35,23 @@ export async function playSpotifyUri(uri: string) {
     play track "${uri}"`);
   await runAppleScriptSilently(script);
 }
+
+const DEFAULT_SKIP_SECONDS = 15;
+
+/** Parses a "seconds" preference, falling back to the default for blank, zero or negative input. */
+export function parseSkipSeconds(raw: string | undefined) {
+  const seconds = parseInt(raw ?? "", 10);
+  return seconds > 0 ? seconds : DEFAULT_SKIP_SECONDS;
+}
+
+/** Moves the playhead by `deltaSeconds` (negative to go back), never before the start of the track. */
+export async function skipPlayback(deltaSeconds: number) {
+  const script = buildScriptEnsuringSpotifyIsRunning(`
+    if player state is playing then
+      set playPos to player position + (${Math.trunc(deltaSeconds)})
+      if playPos < 0 then set playPos to 0
+      set player position to playPos
+    end if
+  `);
+  await runAppleScriptSilently(script);
+}
