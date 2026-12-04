@@ -1,6 +1,6 @@
 import { List, Toast, showToast, Action, ActionPanel, Icon, popToRoot, closeMainWindow } from "@raycast/api";
 import { useState, useEffect } from "react";
-import { getObsidianNotes, openNoteInObsidian, ObsidianNote } from "./helpers/obsidian";
+import { getCachedNotes, getObsidianNotes, openNoteInObsidian, ObsidianNote } from "./helpers/obsidian";
 
 type ViewState = {
   isLoading: boolean;
@@ -9,10 +9,11 @@ type ViewState = {
 };
 
 export default function OpenNoteCommand() {
-  const [state, setState] = useState<ViewState>({
+  // Show the previous scan right away; the fresh scan below replaces it.
+  const [state, setState] = useState<ViewState>(() => ({
     isLoading: true,
-    notes: [],
-  });
+    notes: getCachedNotes() ?? [],
+  }));
 
   useEffect(() => {
     async function loadNotes() {
@@ -25,11 +26,11 @@ export default function OpenNoteCommand() {
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        setState({
+        setState((previous) => ({
           isLoading: false,
-          notes: [],
-          error: message,
-        });
+          notes: previous.notes,
+          error: previous.notes.length === 0 ? message : undefined,
+        }));
         await showToast({
           style: Toast.Style.Failure,
           title: "Failed to load notes",
