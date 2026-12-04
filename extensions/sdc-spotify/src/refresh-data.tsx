@@ -14,6 +14,7 @@ type EpisodeListItem = {
   episode: SimplifiedEpisode;
   showName?: string;
   showUrl?: string;
+  showUri?: string;
   isSaved?: boolean;
 };
 
@@ -58,6 +59,7 @@ async function refreshData() {
       episode,
       showName: episode.show?.name,
       showUrl: episode.show?.external_urls?.spotify,
+      showUri: episode.show?.uri,
       isSaved: true,
     }));
 
@@ -86,6 +88,7 @@ async function refreshData() {
             episode: entry.episode,
             showName: entry.show.name,
             showUrl: entry.show.external_urls?.spotify,
+            showUri: entry.show.uri,
             isSaved: savedIds.has(entry.episode.id),
           });
         }
