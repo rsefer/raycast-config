@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-import json
+import argparse
 import csv
 import re
 import sys
@@ -31,22 +31,24 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def parse_args(argv: list[str]) -> tuple[int, int, float]:
-    amount = argv[0] if len(argv) > 2 else ""
-    start_year = argv[1] if len(argv) > 0 else ""
-    end_year = argv[2] if len(argv) > 1 else ""
+class Parser(argparse.ArgumentParser):
+    # Raycast shows stdout, so report usage errors there instead of on stderr.
+    def error(self, message: str) -> None:  # type: ignore[override]
+        fail(f"Error: {message}\n{self.format_usage().strip()}")
 
-    # Allow two-argument usage: <starting year> <amount>
-    if start_year and end_year and not amount:
-        amount = end_year
-        end_year = ""
+
+def parse_args(argv: list[str]) -> tuple[int, int, float]:
+    parser = Parser(prog="inflation-calculator", usage="%(prog)s <amount> <starting year> [ending year]")
+    parser.add_argument("amount")
+    parser.add_argument("start_year")
+    # Raycast passes an empty string for an omitted optional argument, so treat "" like "not given".
+    parser.add_argument("end_year", nargs="?", default="")
+    args = parser.parse_args(argv)
 
     current_year = datetime.now().year
-    if not end_year:
-        end_year = str(current_year)
-
-    if not start_year or not amount:
-        fail("Usage: Inflation Calculator <starting year> [ending year] <amount>")
+    amount = args.amount.strip().lstrip("$").replace(",", "")
+    start_year = args.start_year.strip()
+    end_year = args.end_year.strip() or str(current_year)
 
     if not re.fullmatch(r"\d{4}", start_year):
         fail("Error: starting year must be a 4-digit year.")
