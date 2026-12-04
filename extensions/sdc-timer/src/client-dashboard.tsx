@@ -4,7 +4,7 @@ import moment from "moment";
 import { useMemo } from "react";
 import { ClientStatus, buildDashboard, parseThreshold, readBudgets, setBudget } from "./client-status";
 import { getClients } from "./get-clients";
-import { invoiceUrl } from "./invoice-url";
+import { invoiceUrl, trackedMinutesByClient } from "./invoice-url";
 import { readHourEntries } from "./hours-file";
 import { formatDuration, minutesToMilliseconds, startTimer } from "./Timer";
 import { Client, Preferences } from "./types";
@@ -99,6 +99,7 @@ export default function Command() {
 	const { data, isLoading, revalidate } = usePromise(load);
 	const statuses = useMemo(() => (data ? buildDashboard(data.entries, data.clients, data.budgets, thresholds) : []), [data]);
 	const clientsById = useMemo(() => new Map((data?.clients ?? []).map((client): [number, Client] => [+client.id, client])), [data]);
+	const tracked = useMemo(() => (data ? trackedMinutesByClient(data.entries) : new Map<number, number>()), [data]);
 	const due = statuses.filter((status) => status.needsInvoice);
 	const rest = statuses.filter((status) => !status.needsInvoice);
 
@@ -129,7 +130,7 @@ export default function Command() {
 							<Action.OpenInBrowser
 								title="Invoice"
 								icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
-								url={invoiceUrl(client.id, status.unbilledMinutes)}
+								url={invoiceUrl(client.id, tracked.get(status.clientId))}
 							/>
 						)}
 						{client && (

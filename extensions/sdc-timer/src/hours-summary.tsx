@@ -3,7 +3,7 @@ import { usePromise } from "@raycast/utils";
 import { useMemo, useState } from "react";
 import { getClients } from "./get-clients";
 import { readHourEntries } from "./hours-file";
-import { invoiceUrl, unbilledMinutesByClient } from "./invoice-url";
+import { invoiceUrl, trackedMinutesByClient } from "./invoice-url";
 import { ClientTotal, Period, periods, summarize } from "./hours-totals";
 import { formatDuration, minutesToMilliseconds, startTimer } from "./Timer";
 import { Preferences } from "./types";
@@ -27,7 +27,7 @@ export default function Command() {
 	const [period, setPeriod] = useState<Period>("thisWeek");
 	const { data, isLoading, revalidate } = usePromise(load);
 	const summary = useMemo(() => (data ? summarize(data.entries, data.clients, period) : null), [data, period]);
-	const unbilled = useMemo(() => (data ? unbilledMinutesByClient(data.entries, data.clients) : new Map<number, number>()), [data]);
+	const tracked = useMemo(() => (data ? trackedMinutesByClient(data.entries) : new Map<number, number>()), [data]);
 	const clientsById = useMemo(() => new Map((data?.clients ?? []).map((client) => [+client.id, client])), [data]);
 
 	const refreshClients = async () => {
@@ -101,7 +101,7 @@ export default function Command() {
 											<Action.OpenInBrowser
 												title="Invoice"
 												icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
-												url={invoiceUrl(client.id, unbilled.get(total.clientId))}
+												url={invoiceUrl(client.id, tracked.get(total.clientId))}
 											/>
 										)}
 										{client && (
@@ -125,7 +125,7 @@ export default function Command() {
 												title="Invoice"
 												icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
 												shortcut={{ modifiers: ["cmd"], key: "i" }}
-												url={invoiceUrl(client.id, unbilled.get(total.clientId))}
+												url={invoiceUrl(client.id, tracked.get(total.clientId))}
 											/>
 										)}
 										<Action.OpenInBrowser
