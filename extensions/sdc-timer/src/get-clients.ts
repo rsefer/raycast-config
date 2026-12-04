@@ -8,19 +8,17 @@ import { formatDuration, minutesToMilliseconds } from "./Timer";
 
 const cache = new Cache();
 
+const CACHE_KEY = 'sdc-timer-clients';
+const CACHE_TTL_MS = 12 * 60 * 60 * 1_000;
+const FETCH_TIMEOUT_MS = 15_000;
+
 export async function getClients(forceRefresh: Boolean = false) {
-	let cacheKey = 'sdc-timer-clients';
-	const cachedResponse = cache.get(cacheKey);
-  if (cachedResponse && !forceRefresh) {
-    const parsed: CacheClients = JSON.parse(cachedResponse);
-    const elapsed = Date.now() - parsed.timestamp;
-    if (elapsed <= 12 * 60 * 60 * 1_000) {
-			await assignClientMinutes(parsed.clients);
-      return parsed.clients;
-    } else {
-      console.log(`Cache expired for ${cacheKey}`);
-    }
-  }
+	const cachedResponse = cache.get(CACHE_KEY);
+	const cached: CacheClients | null = cachedResponse ? JSON.parse(cachedResponse) : null;
+	if (cached && !forceRefresh && Date.now() - cached.timestamp <= CACHE_TTL_MS) {
+		await assignClientMinutes(cached.clients);
+		return cached.clients;
+	}
 
 	await showToast({
     style: Toast.Style.Animated,
@@ -35,8 +33,8 @@ export async function getClients(forceRefresh: Boolean = false) {
 		const invoicesUrl = `${baseUrl}/invoices`;
 		const headers = { Authorization: `Bearer ${preferences.accessToken}` };
 		const [clientsResponse, invoicesResponse] = await Promise.all([
-			fetch(url, { headers }),
-			fetch(invoicesUrl, { headers }),
+			fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
+			fetch(invoicesUrl, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }),
 		]);
 		if (!clientsResponse.ok || !invoicesResponse.ok) {
 			throw new Error(`HTTP error! status: ${clientsResponse.status}, ${invoicesResponse.status}`);
@@ -66,15 +64,27 @@ export async function getClients(forceRefresh: Boolean = false) {
 				: createdAt;
 			return { ...client, mostRecentActivityDate };
 		});
-		cache.set(cacheKey, JSON.stringify({ timestamp: Date.now(), clients: responseData }));
+		cache.set(CACHE_KEY, JSON.stringify({ timestamp: Date.now(), clients: responseData }));
 		await showToast({
 			title: "Client list updated",
 			message: `${responseData.length} clients`
 		});
 	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err);
+		if (cached) {
+			// Better a stale list than no list when offline or the API is down.
+			await showToast({
+				style: Toast.Style.Failure,
+				title: "Couldn't refresh clients; using cached list",
+				message
+			});
+			await assignClientMinutes(cached.clients);
+			return cached.clients;
+		}
 		await showToast({
 			style: Toast.Style.Failure,
-			title: "Failed to refresh client list"
+			title: "Failed to refresh client list",
+			message
 		});
 	}
 	await assignClientMinutes(responseData);
