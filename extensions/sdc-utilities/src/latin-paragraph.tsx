@@ -14,9 +14,11 @@ function getRandomParagraph(): string {
 export default async function Command() {
   try {
     const paragraph = getRandomParagraph();
-		await Clipboard.copy({ text: paragraph });
+		// paste() inserts into the frontmost app without touching the clipboard,
+		// so there's no need to copy first (which would overwrite what you had copied).
 		await Clipboard.paste(paragraph);
   } catch (error) {
-    await showHUD("Failed to generate latin text");
+    const message = error instanceof Error ? error.message : String(error);
+    await showHUD(`Failed to paste latin text: ${message}`);
   }
 }
