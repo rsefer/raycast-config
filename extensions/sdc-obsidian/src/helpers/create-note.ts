@@ -1,6 +1,5 @@
 import { promises as fsp } from "fs";
 import path from "path";
-import { open } from "@raycast/api";
 import { findVaultPath, isInside, openNoteInObsidian } from "./obsidian";
 
 export class NoteExistsError extends Error {
@@ -121,55 +120,18 @@ export async function createNote({ title, folder, content }: { title: string; fo
   return notePath;
 }
 
-// Beyond this the URI gets unwieldy, so big notes are written directly instead.
-const MAX_URI_LENGTH = 50_000;
-const OBSIDIAN_CREATE_TIMEOUT_MS = 20_000; // covers launching Obsidian and loading the vault
-const POLL_INTERVAL_MS = 150;
+// Obsidian only indexes a new file once it notices it on disk, and opening it before that opens nothing
+// (or the wrong note). Give it a moment, and nudge once more in case it was still launching.
+const INDEX_DELAY_MS = 1000;
+const REOPEN_DELAY_MS = 2500;
 
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await fsp.access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Creates the note and opens it in Obsidian. Rather than writing the file and then asking Obsidian to open
- * it (which can race Obsidian noticing the new file), hand Obsidian an obsidian://new request so Obsidian
- * itself creates and opens that exact note. We still check for a collision first and create the folders,
- * and wait for the file to appear so a failure is reported instead of lost. Very large notes fall back to
- * writing the file and then opening it.
- */
-export async function createNoteAndOpen({ title, folder, content }: { title: string; folder: string; content: string }): Promise<string> {
-  const { directory, fullPath, notePath } = resolveTarget({ title, folder });
-  if (await exists(fullPath)) {
-    throw new NoteExistsError(notePath);
-  }
-  await fsp.mkdir(directory, { recursive: true });
-
-  // `path` is a global absolute path (it picks the vault for us); the .md extension is left off, as in Obsidian's examples.
-  const params = [`path=${encodeURIComponent(fullPath.replace(/\.md$/, ""))}`];
-  if (content) {
-    params.push(`content=${encodeURIComponent(withTrailingNewline(content))}`);
-  }
-  const uri = `obsidian://new?${params.join("&")}`;
-
-  if (uri.length > MAX_URI_LENGTH) {
-    const written = await createNote({ title, folder, content });
-    await openNoteInObsidian(written);
-    return written;
-  }
-
-  await open(uri);
-
-  const deadline = Date.now() + OBSIDIAN_CREATE_TIMEOUT_MS;
-  while (!(await exists(fullPath))) {
-    if (Date.now() > deadline) {
-      throw new Error("Obsidian didn't create the note. Make sure Obsidian can open your vault. Your text is still in the form.");
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
+/** Creates the note, then opens that specific note in Obsidian. Returns the vault-relative path. */
+export async function createNoteAndOpen(note: { title: string; folder: string; content: string }): Promise<string> {
+  const notePath = await createNote(note);
+  await new Promise((resolve) => setTimeout(resolve, INDEX_DELAY_MS));
+  await openNoteInObsidian(notePath);
+  // Opening an already-open note just focuses it, so this is harmless when the first open worked.
+  await new Promise((resolve) => setTimeout(resolve, REOPEN_DELAY_MS));
+  await openNoteInObsidian(notePath);
   return notePath;
 }
