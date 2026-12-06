@@ -1,6 +1,5 @@
 import { getClients } from "../get-clients";
-import { readHourEntries } from "../hours-file";
-import { invoiceUrl, trackedMinutesByClient } from "../invoice-url";
+import { invoiceUrl } from "../invoice-url";
 
 type Input = {
 	query: string;
@@ -8,12 +7,11 @@ type Input = {
 
 export default async function (input: Input) {
 	const clients = await getClients();
-	const tracked = trackedMinutesByClient(await readHourEntries().catch(() => []));
 	return clients.map(client => {
 		return {
 			name: client.name,
-			// Prefilled with the client's tracked hours.
-			url: invoiceUrl(client.id, tracked.get(+client.id)),
+			url: invoiceUrl(client.id),
+			// Open time (not yet archived on an invoice).
 			time: client.timeFormatted,
 			lastEntryDateTime: client.lastEntryDateTime
 		};

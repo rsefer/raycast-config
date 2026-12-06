@@ -1,9 +1,7 @@
 export type Preferences = {
 	domain_frontend: string;
-	apiDomain: string;
-	version: "v1";
-	accessToken: string;
-	hoursFile: string;
+	/** Full path to the biz command line tool; blank to look in the usual places. */
+	bizPath?: string;
 	focusModeEnabled?: boolean;
 	staleTimerHours?: string;
 	idleTimerMinutes?: string;
@@ -11,26 +9,22 @@ export type Preferences = {
 	invoiceReminderAmount?: string;
 };
 
-export type Client = {
+/** A client as `biz clients` reports it. */
+export type BizClient = {
 	id: number;
 	name: string;
-	contact: string;
-	logo: string;
-	currentrate: number;
-	site_url: string;
-	minutes: number;
-	timeFormatted: string;
-	mostRecentActivityDate: string;
-	/** created_at of the client's newest invoice; null if never invoiced, undefined in older caches. */
-	latestInvoiceDate?: string | null;
-	created_at?: string;
-	lastEntryDateTime: string;
-	archived?: boolean;
+	/** Hourly rate; null when none is set. */
+	rate: number | null;
+	/** Whether new time for this client starts out billable. */
+	timeBillable: boolean;
 };
 
-export type CacheClients = {
-	timestamp: number;
-	clients: Array<Client>;
+export type Client = BizClient & {
+	/** Minutes not yet archived on an invoice, billable and unbillable. */
+	minutes: number;
+	timeFormatted: string;
+	/** "YYYY-MM-DD HH:mm" of the client's newest entry, empty if there is none. */
+	lastEntryDateTime: string;
 };
 
 export type Timer = {
@@ -46,18 +40,21 @@ export type Timer = {
 	};
 };
 
-/** One row of the hours CSV (client id, client name, minutes, timestamp, date). */
+/** One time entry, as `biz list --json` reports it. */
 export type HourEntry = {
+	/** biz's short id (8 characters), used to edit or remove the entry. */
+	id: string;
 	clientId: number;
 	clientName: string;
-	/** Negative values are corrections. */
 	minutes: number;
-	/** HH:mm:ss */
-	time: string;
 	/** YYYY-MM-DD */
 	date: string;
-	/** The exact line as stored, used to find the row again when editing or deleting. */
-	raw: string;
-	/** Position in the file (line index), a tiebreaker when identical lines exist. */
-	lineIndex: number;
+	/** HH:mm (24-hour); empty when the entry has no time of day. */
+	time: string;
+	billable: boolean;
+	/** True once an invoice has archived the entry. */
+	archived: boolean;
+	/** The invoice that archived it. */
+	invoice: number | null;
+	description: string;
 };

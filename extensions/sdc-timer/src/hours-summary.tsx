@@ -2,8 +2,8 @@ import { Action, ActionPanel, Color, Icon, LaunchType, List, getPreferenceValues
 import { usePromise } from "@raycast/utils";
 import { useMemo, useState } from "react";
 import { getClients } from "./get-clients";
-import { readHourEntries } from "./hours-file";
-import { invoiceUrl, trackedMinutesByClient } from "./invoice-url";
+import { listEntries } from "./biz";
+import { invoiceUrl } from "./invoice-url";
 import { ClientTotal, Period, periods, summarize } from "./hours-totals";
 import { formatDuration, minutesToMilliseconds, startTimer } from "./Timer";
 import { Preferences } from "./types";
@@ -14,7 +14,7 @@ const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD
 const duration = (minutes: number) => formatDuration(minutesToMilliseconds(minutes), "short");
 
 async function load() {
-	const [entries, clients] = await Promise.all([readHourEntries(), getClients()]);
+	const [entries, clients] = await Promise.all([listEntries(), getClients()]);
 	return { entries, clients };
 }
 
@@ -27,7 +27,6 @@ export default function Command() {
 	const [period, setPeriod] = useState<Period>("thisWeek");
 	const { data, isLoading, revalidate } = usePromise(load);
 	const summary = useMemo(() => (data ? summarize(data.entries, data.clients, period) : null), [data, period]);
-	const tracked = useMemo(() => (data ? trackedMinutesByClient(data.entries) : new Map<number, number>()), [data]);
 	const clientsById = useMemo(() => new Map((data?.clients ?? []).map((client) => [+client.id, client])), [data]);
 
 	const refreshClients = async () => {
@@ -47,20 +46,6 @@ export default function Command() {
 				</List.Dropdown>
 			}
 		>
-			{summary?.invoiceDatesMissing && (
-				<List.Section title="Notice">
-					<List.Item
-						icon={{ source: Icon.Warning, tintColor: Color.Orange }}
-						title="Invoice dates unavailable"
-						subtitle="Showing every logged hour for some clients. Refresh the client list while online."
-						actions={
-							<ActionPanel>
-								<Action title="Refresh Clients" icon={Icon.RotateClockwise} onAction={refreshClients} />
-							</ActionPanel>
-						}
-					/>
-				</List.Section>
-			)}
 			{summary && summary.totals.length > 0 && (
 				<List.Section title={periods[period]}>
 					<List.Item
@@ -76,7 +61,7 @@ export default function Command() {
 									title="Copy Summary"
 									content={summaryText(periods[period], summary.totals, summary.totalMinutes, summary.totalAmount)}
 								/>
-								<Action title="Refresh Clients" icon={Icon.RotateClockwise} onAction={refreshClients} />
+								<Action title="Sync with Biz" icon={Icon.RotateClockwise} onAction={refreshClients} />
 							</ActionPanel>
 						}
 					/>
@@ -101,7 +86,7 @@ export default function Command() {
 											<Action.OpenInBrowser
 												title="Invoice"
 												icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
-												url={invoiceUrl(client.id, tracked.get(total.clientId))}
+												url={invoiceUrl(client.id)}
 											/>
 										)}
 										{client && (
@@ -125,7 +110,7 @@ export default function Command() {
 												title="Invoice"
 												icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
 												shortcut={{ modifiers: ["cmd"], key: "i" }}
-												url={invoiceUrl(client.id, tracked.get(total.clientId))}
+												url={invoiceUrl(client.id)}
 											/>
 										)}
 										<Action.OpenInBrowser
@@ -141,7 +126,7 @@ export default function Command() {
 												content={summaryText(periods[period], summary.totals, summary.totalMinutes, summary.totalAmount)}
 											/>
 											<Action
-												title="Refresh Clients"
+												title="Sync with Biz"
 												icon={Icon.RotateClockwise}
 												shortcut={{ modifiers: ["cmd"], key: "r" }}
 												onAction={refreshClients}

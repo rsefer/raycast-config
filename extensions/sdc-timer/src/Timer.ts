@@ -2,7 +2,7 @@ import { Alert, LocalStorage, closeMainWindow, confirmAlert, Toast, showToast, g
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { Timer, Preferences } from "./types";
-import { close, promises as fs } from "fs";
+import { MAX_ENTRY_MINUTES, bizErrorMessage, logEntry } from "./biz";
 import { getClients } from "./get-clients";
 import { IdlePeriod, IdleState, clipIdlePeriod, emptyIdleState, evaluateIdle, idleThresholdMs, parseHidIdleSeconds } from "./idle";
 import moment from "moment";
@@ -126,15 +126,16 @@ export async function stopTimerAtIdleStart(): Promise<void> {
 	const pending = await pendingIdle(timer);
 	if (!timer || !pending) { return; }
 	const minutes = Math.max(0, Math.floor((pending.startedAt - timer.start) / 60000));
+	if (minutes > 0) {
+		// If biz can't take the entry, leave the timer running rather than lose the time.
+		if (!(await logTime(timer.id, timer.name, minutes, { startedAt: timer.start }))) { return; }
+	} else {
+		await notify(`Stopped ${timer.name}: nothing to log before you went idle`);
+	}
 	await LocalStorage.removeItem(storageKeys.timer);
 	await LocalStorage.removeItem(storageKeys.notifications);
 	await LocalStorage.removeItem(storageKeys.staleNotified);
 	await clearIdle();
-	if (minutes > 0) {
-		await logTime(timer.id, timer.name, minutes);
-	} else {
-		await notify(`Stopped ${timer.name}: nothing to log before you went idle`);
-	}
 	await toggleASFocusMode();
 }
 
@@ -223,11 +224,14 @@ export async function stopTimer({ toggleFocusMode = true }: { toggleFocusMode?: 
 		return null;
 	}
 	timer.end = new Date().getTime();
+	// If biz can't take the entry, leave the timer running rather than lose the time.
+	if (!(await logTime(timer.id, timer.name, timer.diffMinutes || 0, { startedAt: timer.start }))) {
+		return null;
+	}
 	await LocalStorage.removeItem(storageKeys.timer);
 	await LocalStorage.removeItem(storageKeys.notifications);
 	await LocalStorage.removeItem(storageKeys.staleNotified);
 	await clearIdle();
-	await logTime(timer.id, timer.name, timer.diffMinutes || 0);
 	if (toggleFocusMode) {
 		await toggleASFocusMode();
 	}
@@ -267,17 +271,42 @@ export async function toggleASFocusMode(): Promise<null> {
 	return null;
 }
 
-export async function logTime(id: number, name: string | null, durationMinutes: number): Promise<Boolean> {
-	const preferences = getPreferenceValues<Preferences>();
-	await fs.appendFile(
-		preferences.hoursFile,
-		`${id},${name?.replace(/[^a-z0-9]/gi, "").substring(0, 15)},${durationMinutes},${moment().format("HH:mm:ss")},${moment().format("YYYY-MM-DD")}\r\n`,
-		"utf8",
-	);
-	let allClients = await getClients();
-	let thisClient = allClients.find(c => c.id == id);
+/**
+ * Logs time to a client through `biz log`. `startedAt` dates the entry from when a timer began; otherwise it's
+ * logged as of now. False when biz refused it (the reason is shown), so a timer can stay running.
+ */
+export async function logTime(
+	id: number,
+	name: string | null,
+	durationMinutes: number,
+	options: { startedAt?: number; description?: string } = {},
+): Promise<boolean> {
+	const minutes = Math.round(durationMinutes);
+	if (!(minutes >= 1)) {
+		await notify(`Nothing to log for ${name}: under a minute`);
+		return true;
+	}
+	// Biz won't take more than a day in one entry; log the day and let the user fix the entry in Recent Entries.
+	const capped = minutes > MAX_ENTRY_MINUTES;
+	const logged = Math.min(minutes, MAX_ENTRY_MINUTES);
+	const when = options.startedAt === undefined ? undefined : moment(options.startedAt);
+	try {
+		await logEntry({
+			clientId: id,
+			minutes: logged,
+			description: options.description,
+			date: when?.format("YYYY-MM-DD"),
+			time: when?.format("HH:mm"),
+		});
+	} catch (error) {
+		await notify(`Couldn't log time for ${name}: ${bizErrorMessage(error)}`, Toast.Style.Failure);
+		return false;
+	}
+	const thisClient = (await getClients()).find((client) => client.id == id);
 	await closeMainWindow();
-	await notify(`✏️ Logged ${name}: ${durationMinutes} minutes. Total Time: ${formatDuration(minutesToMilliseconds((thisClient?.minutes || 0)), 'short')}.`);
+	await notify(
+		`✏️ Logged ${name}: ${formatDuration(minutesToMilliseconds(logged), "short")}${capped ? " (the most Biz takes in one entry)" : ""}. Open Time: ${formatDuration(minutesToMilliseconds(thisClient?.minutes || 0), "short")}.`,
+	);
 	return true;
 }
 
@@ -316,10 +345,10 @@ export function formatDuration(duration: number, format: string = 'long'): strin
 	return `${hoursString}${minutesString}`;
 }
 
-export async function notify(message: string) {
+export async function notify(message: string, style: Toast.Style = Toast.Style.Success) {
 	try {
 		await showToast({
-			style: Toast.Style.Success,
+			style,
 			title: message
 		});
 	} catch {

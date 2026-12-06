@@ -1,30 +1,30 @@
 import moment from "moment";
 import { describe, expect, it } from "vitest";
-import { periodRange, summarize } from "../src/hours-totals";
-import { Client, HourEntry } from "../src/types";
+import { periodRange, summarize, timeTotals } from "../src/hours-totals";
+import { BizClient, HourEntry } from "../src/types";
 
 // Wednesday 2026-03-18, midday.
 const NOW = moment("2026-03-18 12:00:00", "YYYY-MM-DD HH:mm:ss");
 
-let line = 0;
-function entry(clientId: number, minutes: number, date: string, time = "10:00:00", clientName = `c${clientId}`): HourEntry {
-	return { clientId, clientName, minutes, date, time, raw: `${clientId},${clientName},${minutes},${time},${date}`, lineIndex: line++ };
-}
-
-function client(id: number, extra: Partial<Client> = {}): Client {
+let id = 0;
+function entry(clientId: number, minutes: number, date: string, time = "10:00", extra: Partial<HourEntry> = {}): HourEntry {
 	return {
-		id,
-		name: `Client ${id}`,
-		contact: "",
-		logo: "",
-		currentrate: 100,
-		site_url: "",
-		minutes: 0,
-		timeFormatted: "",
-		mostRecentActivityDate: "",
-		lastEntryDateTime: "",
+		id: `e${id++}`,
+		clientId,
+		clientName: `c${clientId}`,
+		minutes,
+		date,
+		time,
+		billable: true,
+		archived: false,
+		invoice: null,
+		description: "",
 		...extra,
 	};
+}
+
+function client(id: number, extra: Partial<BizClient> = {}): BizClient {
+	return { id, name: `Client ${id}`, rate: 100, timeBillable: true, ...extra };
 }
 
 describe("periodRange", () => {
@@ -60,51 +60,55 @@ describe("summarize", () => {
 	});
 
 	it("prices time at the client's rate", () => {
-		const result = summarize([entry(1, 90, "2026-03-16")], [client(1, { currentrate: 80 })], "thisWeek", NOW);
+		const result = summarize([entry(1, 90, "2026-03-16")], [client(1, { rate: 80 })], "thisWeek", NOW);
 		expect(result.totals[0].amount).toBeCloseTo(120);
 		expect(result.totalAmount).toBeCloseTo(120);
 	});
 
 	it("leaves the amount null without a rate", () => {
-		const result = summarize([entry(1, 60, "2026-03-16")], [client(1, { currentrate: 0 })], "thisWeek", NOW);
+		const result = summarize([entry(1, 60, "2026-03-16")], [client(1, { rate: null })], "thisWeek", NOW);
 		expect(result.totals[0].rate).toBeNull();
 		expect(result.totals[0].amount).toBeNull();
 	});
 
-	it("nets corrections and drops clients that net to zero or less", () => {
-		const entries = [
-			entry(1, 60, "2026-03-16"),
-			entry(1, -60, "2026-03-17"),
-			entry(2, 60, "2026-03-16"),
-			entry(2, -15, "2026-03-17"),
-		];
-		const result = summarize(entries, [client(1), client(2)], "thisWeek", NOW);
-		expect(result.totals.map((t) => [t.clientId, t.minutes])).toEqual([[2, 45]]);
-	});
-
 	it("falls back to the logged name for unknown clients", () => {
-		const result = summarize([entry(9, 30, "2026-03-16", "10:00:00", "Gone")], [], "thisWeek", NOW);
+		const result = summarize([entry(9, 30, "2026-03-16", "10:00", { clientName: "Gone" })], [], "thisWeek", NOW);
 		expect(result.totals[0].name).toBe("Gone");
 	});
 
+	it("places an entry with no time of day at midnight", () => {
+		const result = summarize([entry(1, 30, "2026-03-16", "")], [client(1)], "thisWeek", NOW);
+		expect(result.totalMinutes).toBe(30);
+	});
+
 	describe("unbilled", () => {
-		it("counts only time after the latest invoice", () => {
-			const entries = [entry(1, 60, "2026-03-01", "09:00:00"), entry(1, 45, "2026-03-10", "09:00:00")];
-			const clients = [client(1, { latestInvoiceDate: "2026-03-05T00:00:00" })];
-			expect(summarize(entries, clients, "unbilled", NOW).totals[0].minutes).toBe(45);
+		it("counts billable time no invoice has archived", () => {
+			const entries = [
+				entry(1, 60, "2026-03-01", "09:00", { archived: true, invoice: 7 }),
+				entry(1, 45, "2026-03-10"),
+				entry(1, 15, "2026-01-02"), // old but still open
+			];
+			expect(summarize(entries, [client(1)], "unbilled", NOW).totals[0].minutes).toBe(60);
 		});
 
-		it("counts everything for a client that was never invoiced", () => {
-			const entries = [entry(1, 60, "2026-01-01"), entry(1, 45, "2026-03-10")];
-			const clients = [client(1, { latestInvoiceDate: null })];
-			const result = summarize(entries, clients, "unbilled", NOW);
-			expect(result.totals[0].minutes).toBe(105);
-			expect(result.invoiceDatesMissing).toBe(false);
+		it("leaves out unbillable time", () => {
+			const entries = [entry(1, 60, "2026-03-10", "10:00", { billable: false }), entry(2, 30, "2026-03-10")];
+			const result = summarize(entries, [client(1), client(2)], "unbilled", NOW);
+			expect(result.totals.map((t) => t.clientId)).toEqual([2]);
 		});
+	});
+});
 
-		it("flags clients whose invoice dates aren't loaded", () => {
-			const result = summarize([entry(1, 60, "2026-03-10")], [client(1)], "unbilled", NOW);
-			expect(result.invoiceDatesMissing).toBe(true);
-		});
+describe("timeTotals", () => {
+	it("totals open minutes and finds the newest entry per client", () => {
+		const entries = [
+			entry(1, 60, "2026-03-01", "09:00", { archived: true, invoice: 3 }),
+			entry(1, 45, "2026-03-10", "08:30"),
+			entry(1, 15, "2026-03-09", "17:00"),
+			entry(2, 20, "2026-03-02", "11:00", { billable: false }),
+		];
+		const totals = timeTotals(entries);
+		expect(totals.get(1)).toEqual({ minutes: 60, lastEntry: "2026-03-10 08:30" });
+		expect(totals.get(2)).toEqual({ minutes: 20, lastEntry: "2026-03-02 11:00" });
 	});
 });

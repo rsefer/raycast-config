@@ -1,5 +1,5 @@
 import moment from "moment";
-import { Client, HourEntry } from "./types";
+import { BizClient, HourEntry } from "./types";
 
 export const periods = {
 	thisWeek: "This Week",
@@ -25,8 +25,6 @@ export type Summary = {
 	totals: ClientTotal[];
 	totalMinutes: number;
 	totalAmount: number;
-	/** Unbilled only: some clients have no invoice data (e.g. offline), so their hours are all counted. */
-	invoiceDatesMissing: boolean;
 };
 
 /** [start, end) of a calendar period; weeks start on Monday. Null for periods that aren't date ranges. */
@@ -49,36 +47,29 @@ export function periodRange(period: Period, now: moment.Moment = moment()): [Dat
 	}
 }
 
-/** When an entry was logged, in local time. */
+/** When an entry was logged, in local time (midnight when it has no time of day). */
 export function entryDateTime(entry: HourEntry): Date {
-	return moment(`${entry.date} ${entry.time}`, "YYYY-MM-DD HH:mm:ss").toDate();
+	return moment(`${entry.date} ${entry.time || "00:00"}`, "YYYY-MM-DD HH:mm").toDate();
+}
+
+/** Time that still needs billing: billable and not yet archived on an invoice. */
+export function isUnbilled(entry: HourEntry): boolean {
+	return entry.billable && !entry.archived;
 }
 
 /**
- * Totals per client for a period. "Unbilled" counts hours logged after the client's latest invoice
- * (all hours if never invoiced). Corrections (negative minutes) net out; clients that net to zero or
- * less are left out.
+ * Totals per client for a period. "Unbilled" counts billable time no invoice has archived yet. Clients with
+ * no time in the period are left out.
  */
-export function summarize(entries: HourEntry[], clients: Client[], period: Period, now: moment.Moment = moment()): Summary {
+export function summarize(entries: HourEntry[], clients: BizClient[], period: Period, now: moment.Moment = moment()): Summary {
 	const range = periodRange(period, now);
 	const clientsById = new Map(clients.map((client) => [+client.id, client]));
 	const minutesByClient = new Map<number, number>();
 	const names = new Map<number, string>();
-	let invoiceDatesMissing = false;
 
 	for (const entry of entries) {
 		const when = entryDateTime(entry);
-		const client = clientsById.get(entry.clientId);
-		let include: boolean;
-		if (range) {
-			include = when >= range[0] && when < range[1];
-		} else {
-			if (client && client.latestInvoiceDate === undefined) {
-				invoiceDatesMissing = true;
-			}
-			const invoicedAt = client?.latestInvoiceDate ? new Date(client.latestInvoiceDate) : null;
-			include = !invoicedAt || when > invoicedAt;
-		}
+		const include = range ? when >= range[0] && when < range[1] : isUnbilled(entry);
 		if (include) {
 			minutesByClient.set(entry.clientId, (minutesByClient.get(entry.clientId) ?? 0) + entry.minutes);
 			names.set(entry.clientId, entry.clientName);
@@ -89,7 +80,7 @@ export function summarize(entries: HourEntry[], clients: Client[], period: Perio
 		.filter(([, minutes]) => minutes > 0)
 		.map(([clientId, minutes]) => {
 			const client = clientsById.get(clientId);
-			const rate = client?.currentrate ? +client.currentrate : null;
+			const rate = client?.rate ? +client.rate : null;
 			return {
 				clientId,
 				name: client?.name ?? names.get(clientId) ?? `Client ${clientId}`,
@@ -104,6 +95,23 @@ export function summarize(entries: HourEntry[], clients: Client[], period: Perio
 		totals,
 		totalMinutes: totals.reduce((sum, total) => sum + total.minutes, 0),
 		totalAmount: totals.reduce((sum, total) => sum + (total.amount ?? 0), 0),
-		invoiceDatesMissing,
 	};
+}
+
+/** Per client: open minutes (not yet archived on an invoice) and the newest entry's date and time. */
+export function timeTotals(entries: HourEntry[]): Map<number, { minutes: number; lastEntry: string }> {
+	const totals = new Map<number, { minutes: number; lastEntry: string }>();
+	for (const entry of entries) {
+		const stamp = `${entry.date} ${entry.time}`.trim();
+		const total = totals.get(entry.clientId) ?? { minutes: 0, lastEntry: stamp };
+		if (!entry.archived) {
+			total.minutes += entry.minutes;
+		}
+		// "YYYY-MM-DD HH:mm" sorts lexically, so don't rely on order.
+		if (stamp > total.lastEntry) {
+			total.lastEntry = stamp;
+		}
+		totals.set(entry.clientId, total);
+	}
+	return totals;
 }

@@ -11,51 +11,22 @@
   ],
   "license": "MIT",
   "preferences": [
-		{
+    {
       "name": "domain_frontend",
       "title": "Frontend Domain",
-      "description": "Domain for the frontend",
+      "description": "Domain for the Biz web app (used for client and invoice links)",
       "type": "textfield",
       "placeholder": "https://example.com",
       "required": true
     },
     {
-      "name": "apiDomain",
-      "title": "API Domain",
-      "description": "Domain for the Biz API",
+      "name": "bizPath",
+      "title": "Biz Command Path",
+      "description": "Full path to the biz command line tool. Leave blank to look in ~/.cargo/bin and Homebrew.",
       "type": "textfield",
-      "placeholder": "https://api.example.com",
-      "required": true
-    },
-    {
-      "name": "version",
-      "title": "Version",
-      "description": "Version of the Biz API",
-      "type": "dropdown",
-      "default": "v1",
-      "required": true,
-      "data": [
-        {
-          "title": "v1",
-          "value": "v1"
-        }
-      ]
-    },
-    {
-      "name": "accessToken",
-      "title": "Access Token",
-      "description": "Grants access to the API",
-      "type": "password",
       "default": "",
-      "required": true
-    },
-    {
-      "name": "hoursFile",
-      "title": "Hours File",
-      "description": "Location of hours file",
-      "type": "file",
-      "default": "",
-      "required": true
+      "placeholder": "/path/to/biz",
+      "required": false
     },
     {
       "name": "focusModeEnabled",
@@ -183,7 +154,6 @@
   "dependencies": {
     "@raycast/api": "^1.104.16",
     "@raycast/utils": "^2.2.4",
-    "csv-parse": "^6.2.1",
     "moment": "^2.30.1"
   },
   "devDependencies": {

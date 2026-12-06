@@ -1,27 +1,27 @@
 import { LaunchProps, Form, popToRoot, ActionPanel, Action, getPreferenceValues } from "@raycast/api";
 import { logTime, formatDuration, minutesToMilliseconds } from "./Timer";
+import { parseDuration } from "./duration";
 import { useForm, FormValidation } from "@raycast/utils";
 
 const preferences = getPreferenceValues<Preferences>();
 
 interface SignUpFormValues {
-  // A text field's value is a string; it's converted with + when logged.
-  minutes: string;
+  // Anything biz reads as a duration: 90, 30m, 1.5h, 1h30m, 1:30.
+  duration: string;
+  description: string;
 }
 
 export default function Command(context: LaunchProps) {
 	let client = context.launchContext?.client;
 	const { handleSubmit, itemProps } = useForm<SignUpFormValues>({
     onSubmit(values) {
-      logTime(client.id, client.name, +values.minutes);
+      logTime(client.id, client.name, parseDuration(values.duration) ?? 0, { description: values.description });
     },
     validation: {
-      minutes: (value) => {
-        if (!value || Number.isNaN(+value)) {
-          return "Must be an integer.";
-        } else if (!value) {
-					return "Minutes required.";
-				}
+      duration: (value) => {
+        if (!value || parseDuration(value) === null) {
+          return "Use minutes (90) or something like 1h30m, 1.5h or 1:30. At most 24 hours.";
+        }
       }
     }
   });
@@ -46,15 +46,20 @@ export default function Command(context: LaunchProps) {
 				text={ client.name }
 			/>
 			<Form.Description
-				title="Logged Time"
+				title="Open Time"
 				text={ formatDuration(minutesToMilliseconds(client.minutes), 'short') }
 			/>
 			<Form.Separator />
 			<Form.TextField
-				title="Minutes"
-				placeholder="60"
+				title="Duration"
+				placeholder="60, 1h30m or 1.5h"
 				autoFocus={true}
-				{...itemProps.minutes}
+				{...itemProps.duration}
+			/>
+			<Form.TextField
+				title="Description"
+				placeholder="What you worked on (optional)"
+				{...itemProps.description}
 			/>
 		</Form>
   );

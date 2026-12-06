@@ -1,8 +1,8 @@
 import { Action, ActionPanel, Alert, Color, Form, Icon, List, Toast, confirmAlert, showToast, useNavigation } from "@raycast/api";
 import { useForm, FormValidation, usePromise } from "@raycast/utils";
 import moment from "moment";
-import { getCachedClients } from "./get-clients";
-import { deleteHourEntry, readHourEntries, updateHourEntry } from "./hours-file";
+import { bizErrorMessage, editEntry, listEntries, removeEntry, syncBiz } from "./biz";
+import { parseDuration } from "./duration";
 import { openHoursFile } from "./open-hours-file";
 import { formatDuration, minutesToMilliseconds } from "./Timer";
 import { HourEntry } from "./types";
@@ -21,71 +21,93 @@ function dayTitle(date: string): string {
 	return day.format("ddd, MMM D, YYYY");
 }
 
+/** "2:05 PM" from biz's 24-hour "14:05"; empty when the entry has no time of day. */
+function clockTime(time: string): string {
+	return time ? moment(time, "HH:mm").format("h:mm A") : "";
+}
+
 async function load() {
-	const entries = await readHourEntries();
-	const names = new Map(getCachedClients().map((client) => [+client.id, client.name]));
-	// Newest first: by date, then time, then file position for entries logged in the same second.
-	const recent = [...entries]
-		.sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time) || b.lineIndex - a.lineIndex)
-		.slice(0, MAX_ENTRIES);
+	// Biz lists oldest first and `--limit` keeps the newest N, so reverse for newest first.
+	const entries = (await listEntries({ limit: MAX_ENTRIES })).reverse();
+	// Newest first within a day too: by time of day, ties keep biz's order (so newer-logged entries come first).
 	const days = new Map<string, HourEntry[]>();
-	for (const entry of recent) {
+	for (const entry of entries) {
 		days.set(entry.date, [...(days.get(entry.date) ?? []), entry]);
 	}
-	return { days, names };
+	const ordered = [...days].sort(([a], [b]) => b.localeCompare(a));
+	return {
+		days: new Map(ordered.map(([date, list]) => [date, [...list].sort((a, b) => b.time.localeCompare(a.time))])),
+	};
 }
 
 export default function Command() {
 	const { data, isLoading, revalidate } = usePromise(load);
 
-	async function onDelete(entry: HourEntry, name: string) {
+	async function onDelete(entry: HourEntry) {
 		const confirmed = await confirmAlert({
 			title: "Delete this entry?",
-			message: `${name}: ${formatMinutes(entry.minutes)} on ${entry.date} at ${entry.time}. A backup of the hours file is kept.`,
+			message: `${entry.clientName}: ${formatMinutes(entry.minutes)} on ${entry.date}${entry.time ? ` at ${clockTime(entry.time)}` : ""}.`,
 			primaryAction: { title: "Delete", style: Alert.ActionStyle.Destructive },
 		});
 		if (!confirmed) { return; }
 		try {
-			await deleteHourEntry(entry);
+			await removeEntry(entry.id);
 			await showToast({ style: Toast.Style.Success, title: "Entry deleted" });
 		} catch (error) {
-			await showToast({ style: Toast.Style.Failure, title: "Couldn't delete entry", message: error instanceof Error ? error.message : String(error) });
+			await showToast({ style: Toast.Style.Failure, title: "Couldn't delete entry", message: bizErrorMessage(error) });
+		}
+		revalidate();
+	}
+
+	async function onSync() {
+		await showToast({ style: Toast.Style.Animated, title: "Syncing with Biz" });
+		try {
+			await syncBiz();
+			await showToast({ style: Toast.Style.Success, title: "Synced with Biz" });
+		} catch (error) {
+			await showToast({ style: Toast.Style.Failure, title: "Couldn't sync", message: bizErrorMessage(error) });
 		}
 		revalidate();
 	}
 
 	return (
-		<List isLoading={isLoading} searchBarPlaceholder="Search entries by client or date">
+		<List isLoading={isLoading} searchBarPlaceholder="Search entries by client, date or description">
 			{[...(data?.days ?? [])].map(([date, entries]) => {
 				const total = entries.reduce((sum, entry) => sum + entry.minutes, 0);
 				return (
 					<List.Section key={date} title={dayTitle(date)} subtitle={formatMinutes(total)}>
 						{entries.map((entry) => {
-							const name = data?.names.get(entry.clientId) ?? entry.clientName;
+							const accessories: List.Item.Accessory[] = [];
+							if (entry.archived) {
+								accessories.push({
+									tag: { value: entry.invoice ? `Invoice #${entry.invoice}` : "Archived", color: Color.SecondaryText },
+									tooltip: "Archived on an invoice",
+								});
+							}
+							if (!entry.billable) {
+								accessories.push({ tag: { value: "Unbillable", color: Color.Orange } });
+							}
+							accessories.push({ tag: { value: formatMinutes(entry.minutes), color: Color.Blue } });
 							return (
 								<List.Item
-									key={`${entry.lineIndex}-${entry.raw}`}
-									title={name}
-									subtitle={entry.time.slice(0, 5)}
-									keywords={[entry.clientName, entry.date, String(entry.clientId)]}
-									accessories={[
-										entry.minutes < 0
-											? { tag: { value: formatMinutes(entry.minutes), color: Color.Red }, tooltip: "Correction" }
-											: { tag: { value: formatMinutes(entry.minutes), color: Color.Blue } },
-									]}
+									key={entry.id}
+									title={entry.clientName}
+									subtitle={[clockTime(entry.time), entry.description].filter(Boolean).join(" · ")}
+									keywords={[entry.date, String(entry.clientId), entry.description]}
+									accessories={accessories}
 									actions={
 										<ActionPanel>
 											<Action.Push
 												title="Edit Entry"
 												icon={Icon.Pencil}
-												target={<EditEntryForm entry={entry} name={name} onSaved={revalidate} />}
+												target={<EditEntryForm entry={entry} onSaved={revalidate} />}
 											/>
 											<Action
 												title="Delete Entry"
 												icon={Icon.Trash}
 												style={Action.Style.Destructive}
 												shortcut={{ modifiers: ["ctrl"], key: "x" }}
-												onAction={() => onDelete(entry, name)}
+												onAction={() => onDelete(entry)}
 											/>
 											<ActionPanel.Section>
 												<Action
@@ -95,7 +117,13 @@ export default function Command() {
 													onAction={revalidate}
 												/>
 												<Action
-													title="Open Hours File"
+													title="Sync with Biz"
+													icon={Icon.ArrowClockwise}
+													shortcut={{ modifiers: ["cmd", "shift"], key: "r" }}
+													onAction={onSync}
+												/>
+												<Action
+													title="Open Time File"
 													icon={Icon.Document}
 													shortcut={{ modifiers: ["cmd"], key: "h" }}
 													onAction={() => openHoursFile()}
@@ -114,31 +142,33 @@ export default function Command() {
 	);
 }
 
-function EditEntryForm(props: { entry: HourEntry; name: string; onSaved: () => void }) {
+function EditEntryForm(props: { entry: HourEntry; onSaved: () => void }) {
 	const { entry } = props;
 	const { pop } = useNavigation();
-	const { handleSubmit, itemProps } = useForm<{ minutes: string; date: Date | null }>({
+	const { handleSubmit, itemProps } = useForm<{ duration: string; date: Date | null; description: string }>({
 		async onSubmit(values) {
 			try {
-				await updateHourEntry(entry, {
-					minutes: +values.minutes,
+				await editEntry(entry.id, {
+					duration: `${parseDuration(values.duration)}m`,
 					date: moment(values.date ?? moment(entry.date, "YYYY-MM-DD").toDate()).format("YYYY-MM-DD"),
+					description: values.description.trim(),
 				});
 				await showToast({ style: Toast.Style.Success, title: "Entry updated" });
 				props.onSaved();
 				pop();
 			} catch (error) {
-				await showToast({ style: Toast.Style.Failure, title: "Couldn't update entry", message: error instanceof Error ? error.message : String(error) });
+				await showToast({ style: Toast.Style.Failure, title: "Couldn't update entry", message: bizErrorMessage(error) });
 			}
 		},
 		initialValues: {
-			minutes: String(entry.minutes),
+			duration: `${entry.minutes}m`,
 			date: moment(entry.date, "YYYY-MM-DD").toDate(),
+			description: entry.description,
 		},
 		validation: {
-			minutes: (value) => {
-				if (!value || !/^-?\d+$/.test(value.trim())) {
-					return "Whole minutes only (negative for a correction).";
+			duration: (value) => {
+				if (!value || parseDuration(value) === null) {
+					return "Use minutes (90) or something like 1h30m, 1.5h or 1:30. At most 24 hours.";
 				}
 			},
 			date: FormValidation.Required,
@@ -154,11 +184,12 @@ function EditEntryForm(props: { entry: HourEntry; name: string; onSaved: () => v
 				</ActionPanel>
 			}
 		>
-			<Form.Description title="Client" text={props.name} />
-			<Form.Description title="Logged At" text={`${entry.date} ${entry.time}`} />
+			<Form.Description title="Client" text={entry.clientName} />
+			<Form.Description title="Logged At" text={`${entry.date} ${clockTime(entry.time)}`.trim()} />
 			<Form.Separator />
-			<Form.TextField title="Minutes" autoFocus {...itemProps.minutes} />
+			<Form.TextField title="Duration" autoFocus {...itemProps.duration} />
 			<Form.DatePicker title="Date" type={Form.DatePicker.Type.Date} {...itemProps.date} />
+			<Form.TextField title="Description" {...itemProps.description} />
 		</Form>
 	);
 }

@@ -1,7 +1,7 @@
 import { LocalStorage } from "@raycast/api";
 import moment from "moment";
-import { entryDateTime, periodRange } from "./hours-totals";
-import { Client, HourEntry } from "./types";
+import { entryDateTime, isUnbilled, periodRange } from "./hours-totals";
+import { BizClient, HourEntry } from "./types";
 
 const BUDGETS_KEY = "clientMonthlyBudgets";
 
@@ -48,12 +48,10 @@ export type ClientStatus = {
 	oldestUnbilled: Date | null;
 	/** Whole days since the oldest unbilled time, null if nothing is unbilled. */
 	unbilledDays: number | null;
-	latestInvoiceDate: string | null;
 	/** Unbilled time has hit a threshold. */
 	needsInvoice: boolean;
 	/** At least the budget has been used this month. */
 	overBudget: boolean;
-	archived: boolean;
 };
 
 /** Reads a threshold preference: blank, zero or junk means off. */
@@ -66,12 +64,12 @@ export function parseThreshold(raw: string | undefined): number | null {
 }
 
 /**
- * One row per client that has hours this month, unbilled time, or a budget. "Unbilled" is time logged after
- * the client's latest invoice (everything if never invoiced), as in the Hours Summary. Corrections net out.
+ * One row per client that has hours this month, unbilled time, or a budget. "Unbilled" is billable time no invoice
+ * has archived yet, as in the Hours Summary.
  */
 export function buildDashboard(
 	entries: HourEntry[],
-	clients: Client[],
+	clients: BizClient[],
 	budgets: Record<string, number>,
 	thresholds: Thresholds,
 	now: moment.Moment = moment(),
@@ -83,11 +81,10 @@ export function buildDashboard(
 	for (const entry of entries) {
 		const stat = stats.get(entry.clientId) ?? { name: entry.clientName, month: 0, unbilled: 0, oldest: null };
 		const when = entryDateTime(entry);
-		const invoicedAt = clientsById.get(entry.clientId)?.latestInvoiceDate;
 		if (month && when >= month[0] && when < month[1]) {
 			stat.month += entry.minutes;
 		}
-		if (!invoicedAt || when > new Date(invoicedAt)) {
+		if (isUnbilled(entry)) {
 			stat.unbilled += entry.minutes;
 			if (entry.minutes > 0 && (!stat.oldest || when < stat.oldest)) {
 				stat.oldest = when;
@@ -111,7 +108,7 @@ export function buildDashboard(
 		if (!monthMinutes && !unbilledMinutes && budgetHours === null) {
 			continue;
 		}
-		const rate = client?.currentrate ? +client.currentrate : null;
+		const rate = client?.rate ? +client.rate : null;
 		const unbilledAmount = rate === null ? null : (unbilledMinutes / 60) * rate;
 		const oldest = unbilledMinutes > 0 ? stat.oldest : null;
 		const unbilledDays = oldest ? Math.max(0, now.clone().startOf("day").diff(moment(oldest).startOf("day"), "days")) : null;
@@ -127,10 +124,8 @@ export function buildDashboard(
 			unbilledAmount,
 			oldestUnbilled: oldest,
 			unbilledDays,
-			latestInvoiceDate: client?.latestInvoiceDate ?? null,
 			needsInvoice: unbilledMinutes > 0 && (byAge || byAmount),
 			overBudget: budgetHours !== null && monthMinutes >= budgetHours * 60,
-			archived: !!client?.archived,
 		});
 	}
 

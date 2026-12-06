@@ -1,32 +1,24 @@
 import { ComponentProps, useState } from "react";
 import { LaunchProps, Action, ActionPanel, List, launchCommand, LaunchType, Icon, Color, getPreferenceValues, open, popToRoot, closeMainWindow } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
+import moment from "moment";
 import { Preferences, Client } from "./types";
 import { openHoursFile } from "./open-hours-file";
-import { getClients, readCSV } from "./get-clients";
+import { getClients } from "./get-clients";
 import { startTimer } from "./Timer";
-import { invoiceUrlFor } from "./invoice-url";
+import { invoiceUrl } from "./invoice-url";
 
 const filters = {
   all: "All",
   active: "Active",
-  archived: "Archived",
+  archived: "Inactive",
 };
 
 type FilterValue = keyof typeof filters;
 
 const preferences = getPreferenceValues<Preferences>();
 
-async function getClientsFromHoursFile(): Promise<Set<number>> {
-	try {
-		const rawRows = await readCSV(preferences.hoursFile);
-		const clientIDs = new Set(rawRows.map((row: any) => +row['client id']));
-		return clientIDs;
-	} catch (error) {
-		console.error("Failed to read hours file:", error);
-		return new Set();
-	}
-}
+const ACTIVE_WITHIN_MONTHS = 24;
 
 export default function Command(context: LaunchProps) {
 	let workingTimerType = 'running';
@@ -36,16 +28,11 @@ export default function Command(context: LaunchProps) {
 	const [searchText, setSearchText] = useState("");
   const [searchFilter, setSearchFilter] = useState<FilterValue>( 'active');
   const { data, isLoading } = usePromise(getClients);
-	const { data: clientsFromHours, isLoading: hoursLoading } = usePromise(getClientsFromHoursFile);
-	const ONE_YEAR = 1000 * 60 * 60 * 24 * 365;
-	const YEARS_AGO = 2;
-	const PAST_COMPARISON = new Date(Date.now() - ONE_YEAR * YEARS_AGO);
-	const isActive = (client: Client) => {
-		const activityDate = client.mostRecentActivityDate || client.created_at;
-		const isRecentlyActive = activityDate ? new Date(activityDate) > PAST_COMPARISON : false;
-		const hasHoursEntry = clientsFromHours?.has(client.id) || false;
-		return isRecentlyActive || hasHoursEntry;
-	};
+	// Biz doesn't say when a client was added, so "active" means time logged recently. Until anything has
+	// been logged at all, everyone counts, or a fresh install would list nobody.
+	const activeSince = moment().subtract(ACTIVE_WITHIN_MONTHS, "months").format("YYYY-MM-DD");
+	const anyTimeLogged = (data ?? []).some((client) => client.lastEntryDateTime);
+	const isActive = (client: Client) => !anyTimeLogged || client.lastEntryDateTime >= activeSince;
 
 	const clients = (data ?? [])
 		.filter((client: Client) => {
@@ -60,14 +47,14 @@ export default function Command(context: LaunchProps) {
 				accessories.push({ tag: { value: client.timeFormatted, color: Color.Blue } });
 			}
 			if (workingTimerType == 'invoice') {
-				accessories.push({ tag: { value: client.currentrate ? `$${client.currentrate}` : '----', color: Color.Green } });
+				accessories.push({ tag: { value: client.rate ? `$${client.rate}` : '----', color: Color.Green } });
 			}
 			return { client, accessories };
 		});
 
 	const sharedProps: ComponentProps<typeof List> = {
     searchBarPlaceholder: "Search clients",
-    isLoading: isLoading || hoursLoading,
+    isLoading,
     searchText,
     onSearchTextChange: setSearchText,
     filtering: true,
@@ -92,8 +79,7 @@ export default function Command(context: LaunchProps) {
         <List.Item
 					key={client.id}
 					title={client.name}
-					subtitle={client.contact}
-					keywords={[client.contact]}
+					keywords={[String(client.id)]}
 					accessories={accessories}
 					actions={<Actions item={client} timerType={workingTimerType} />}
 				/>
@@ -136,13 +122,13 @@ function Actions(props: { item: Client, timerType: String }) {
       </ActionPanel.Section>
 			<ActionPanel.Section>
 				<Action
-					title="Refresh Clients List"
+					title="Sync with Biz"
 					icon={{ source: Icon.RotateClockwise }}
 					shortcut={{ modifiers: ["cmd"], key: "r" }}
 					onAction={() => getClients(true) }
 				/>
 				<Action
-					title="Open Hours File"
+					title="Open Time File"
 					icon={{ source: Icon.Document }}
 					shortcut={{ modifiers: ["cmd"], key: "h" }}
 					onAction={() => openHoursFile() }
@@ -183,7 +169,7 @@ function NewInvoice(props: { item: Client }) {
 			icon={{ source: Icon.BankNote, tintColor: Color.Yellow }}
 			shortcut={{ modifiers: ["cmd"], key: "i" }}
 			onAction={async () => {
-				await open(await invoiceUrlFor(props.item));
+				await open(invoiceUrl(props.item.id));
 				popToRoot();
 				closeMainWindow();
 			}}
