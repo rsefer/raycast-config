@@ -1,6 +1,7 @@
-import { apiBase, spotifyRequest, SpotifyApiError } from "../helpers/spotify-client";
+import { spotifyRequest, SpotifyApiError } from "../helpers/spotify-client";
 import { getCacheEntry, setCacheEntry } from "./cache";
 import { chunkArray } from "../helpers/chunk-array";
+import { fetchAllPages } from "../helpers/paginate";
 
 const DEFAULT_LIMIT = 50;
 
@@ -53,7 +54,6 @@ type FetchPageOptions = {
 	limit?: number;
 	offset?: number;
 	market?: string;
-	url?: string;
 };
 
 // Whether an ID is an audiobook never changes, so remember each answer permanently
@@ -102,35 +102,20 @@ async function excludeAudiobooks(shows: SimplifiedShow[]) {
 	return shows.filter((show) => !audiobookIds.has(show.id));
 }
 
-async function fetchShowsPage(
-	{ limit = DEFAULT_LIMIT, offset = 0, market, url }: FetchPageOptions = {},
-): Promise<SavedShowsPage> {
-	let requestUrl = url;
-
-	if (requestUrl) {
-		if (requestUrl.startsWith(apiBase)) {
-			requestUrl = requestUrl.replace(apiBase, "");
-		}
-	} else {
-		const params = new URLSearchParams();
-		params.set("limit", String(limit));
-		if (offset > 0) {
-			params.set("offset", String(offset));
-		}
-		if (market) {
-			params.set("market", market);
-		}
-
-		const query = params.toString();
-		requestUrl = `me/shows${query ? `?${query}` : ""}`;
+async function fetchShowsPage({ limit = DEFAULT_LIMIT, offset = 0, market }: FetchPageOptions = {}): Promise<SavedShowsPage> {
+	const params = new URLSearchParams();
+	params.set("limit", String(limit));
+	if (offset > 0) {
+		params.set("offset", String(offset));
+	}
+	if (market) {
+		params.set("market", market);
 	}
 
-	const response = await spotifyRequest(requestUrl);
-
-	const data = response as SavedShowsResponse;
+	const data = (await spotifyRequest(`me/shows?${params.toString()}`)) as SavedShowsResponse;
 
 	// Normalize to just the show objects, since the endpoint returns saved show items.
-	const shows = (data.items ?? []).map((item) => item.show);
+	const shows = (data.items ?? []).map((item) => item.show).filter((show) => show?.id);
 
 	return {
 		...data,
@@ -149,18 +134,7 @@ export async function getUserShows({ limit = 50, offset = 0, market }: GetUserSh
 }
 
 export async function getAllUserShows({ limit = DEFAULT_LIMIT, market }: GetAllUserShowsOptions = {}) {
-	let page = await fetchShowsPage({ limit, offset: 0, market });
-	const items = [...page.items];
-	let nextUrl = page.next ?? null;
-
-	while (nextUrl) {
-		page = await fetchShowsPage({ url: nextUrl });
-		if (page.items.length > 0) {
-			items.push(...page.items);
-		}
-		nextUrl = page.next ?? null;
-	}
-
+	const { items } = await fetchAllPages((offset) => fetchShowsPage({ limit, offset, market }), limit);
 	const filteredItems = await excludeAudiobooks(items);
 
 	return {

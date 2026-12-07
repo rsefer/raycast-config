@@ -1,11 +1,12 @@
 import { Action, ActionPanel, Color, Icon, List, Toast, showToast } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
+import { getCacheEntry, isCacheFresh } from "./api/cache";
 import { AddToQueueAction } from "./components/add-to-queue-action";
 import {
   EPISODES_CACHE_KEY as CACHE_KEY,
   EpisodeListItem,
   EpisodesCache,
+  cachePodcastData,
   isValidEpisodeItem,
   loadPodcastData,
   sortEpisodeItems,
@@ -28,7 +29,9 @@ const filters = {
 
 type FilterValue = keyof typeof filters;
 
-const CACHE_TTL_MS = 5 * 60 * 1000;
+// Short on purpose: played state changes as you listen, and a full reload only takes a couple of seconds.
+// Older cached data is still shown instantly while the reload runs.
+const CACHE_TTL_MS = 60 * 1000;
 
 export default function RecentEpisodesCommand() {
   const [state, setState] = useState<ViewState>({
@@ -63,10 +66,10 @@ export default function RecentEpisodesCommand() {
     setState((previous) => ({ ...previous, isLoading: true }));
 
     try {
-      const { savedEpisodes, recentEpisodes } = await loadPodcastData();
+      const data = await loadPodcastData(cachedValue ?? undefined);
 
-      setState({ isLoading: false, savedEpisodes, recentEpisodes });
-      await setCacheEntry(CACHE_KEY, { savedEpisodes, recentEpisodes });
+      setState({ isLoading: false, savedEpisodes: data.savedEpisodes, recentEpisodes: data.recentEpisodes });
+      await cachePodcastData(data);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 

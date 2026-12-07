@@ -1,6 +1,6 @@
 import { LaunchType, environment, showHUD } from "@raycast/api";
-import { setCacheEntry } from "./api/cache";
-import { EPISODES_CACHE_KEY, SHOWS_CACHE_KEY, loadPodcastData } from "./api/podcast-data";
+import { getCacheEntry } from "./api/cache";
+import { EPISODES_CACHE_KEY, EpisodesCache, cachePodcastData, loadPodcastData } from "./api/podcast-data";
 
 function isWithinActiveHours(): boolean {
   const now = new Date();
@@ -15,10 +15,8 @@ async function refreshData() {
   }
 
   try {
-    const { shows, savedEpisodes, recentEpisodes } = await loadPodcastData();
-
-    await setCacheEntry(SHOWS_CACHE_KEY, shows);
-    await setCacheEntry(EPISODES_CACHE_KEY, { savedEpisodes, recentEpisodes });
+    const previous = (await getCacheEntry<EpisodesCache>(EPISODES_CACHE_KEY))?.value;
+    await cachePodcastData(await loadPodcastData(previous));
 
     if (environment.launchType === LaunchType.UserInitiated) {
       await showHUD("✓ Spotify data refreshed");

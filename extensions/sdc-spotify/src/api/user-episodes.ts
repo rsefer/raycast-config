@@ -1,4 +1,5 @@
-import { apiBase, spotifyRequest } from "../helpers/spotify-client";
+import { fetchAllPages } from "../helpers/paginate";
+import { spotifyRequest } from "../helpers/spotify-client";
 import { SimplifiedShow } from "./user-shows";
 
 const DEFAULT_LIMIT = 50;
@@ -53,35 +54,23 @@ type FetchPageOptions = {
   limit?: number;
   offset?: number;
   market?: string;
-  url?: string;
 };
 
-async function fetchEpisodesPage(
-  { limit = DEFAULT_LIMIT, offset = 0, market, url }: FetchPageOptions = {},
-): Promise<SavedEpisodesPage> {
-  let requestUrl = url;
+async function fetchEpisodesPage({
+  limit = DEFAULT_LIMIT,
+  offset = 0,
+  market,
+}: FetchPageOptions = {}): Promise<SavedEpisodesPage> {
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  if (offset > 0) {
+    params.set("offset", String(offset));
+  }
+  if (market) {
+    params.set("market", market);
+  }
 
-  if (requestUrl) {
-		if (requestUrl.startsWith(apiBase)) {
-			requestUrl = requestUrl.replace(apiBase, "");
-		}
-	} else {
-		const params = new URLSearchParams();
-		params.set("limit", String(limit));
-		if (offset > 0) {
-			params.set("offset", String(offset));
-		}
-		if (market) {
-			params.set("market", market);
-		}
-
-		const query = params.toString();
-		requestUrl = `me/episodes${query ? `?${query}` : ""}`;
-	}
-
-  const response = await spotifyRequest(requestUrl);
-
-  const data = response as SavedEpisodesResponse;
+  const data = (await spotifyRequest(`me/episodes?${params.toString()}`)) as SavedEpisodesResponse;
 
   // Normalize to just the episode objects, since the endpoint returns saved episode items.
   const episodes = (data.items ?? [])
@@ -99,20 +88,5 @@ export async function getUserEpisodes({ limit = DEFAULT_LIMIT, offset = 0, marke
 }
 
 export async function getAllUserEpisodes({ limit = DEFAULT_LIMIT, market }: GetAllUserEpisodesOptions = {}) {
-  let page = await fetchEpisodesPage({ limit, offset: 0, market });
-  const items = [...page.items];
-  let nextUrl = page.next ?? null;
-
-  while (nextUrl) {
-    page = await fetchEpisodesPage({ url: nextUrl });
-    if (page.items.length > 0) {
-      items.push(...page.items);
-    }
-    nextUrl = page.next ?? null;
-  }
-
-  return {
-    items,
-    total: page.total ?? items.length,
-  };
+  return fetchAllPages((offset) => fetchEpisodesPage({ limit, offset, market }), limit);
 }

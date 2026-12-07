@@ -1,38 +1,40 @@
 import { spotifyRequest } from "../helpers/spotify-client";
 import { SimplifiedEpisode } from "./show-episodes";
-import { chunkArray } from "../helpers/chunk-array";
 
 type EpisodeDetail = SimplifiedEpisode & {
   resume_point?: { fully_played?: boolean; resume_position_ms?: number };
 };
 
-const BATCH_SIZE = 50;
+// Requests currently in flight, so two parts of one load that want the same episode share one request.
+// Entries are dropped as soon as they settle, so nothing here is ever stale.
+const inFlight = new Map<string, Promise<EpisodeDetail | null>>();
 
-export async function getEpisodesDetails(episodeIds: string[]): Promise<Map<string, EpisodeDetail>> {
-  if (episodeIds.length === 0) {
-    return new Map();
+function fetchEpisodeDetail(episodeId: string): Promise<EpisodeDetail | null> {
+  const existing = inFlight.get(episodeId);
+  if (existing) {
+    return existing;
   }
 
+  const request = spotifyRequest<EpisodeDetail>(`episodes/${encodeURIComponent(episodeId)}`)
+    // Resume points are a nice-to-have; one bad episode shouldn't fail the whole list.
+    .catch(() => null)
+    .finally(() => inFlight.delete(episodeId));
+  inFlight.set(episodeId, request);
+  return request;
+}
+
+/**
+ * Looks up episodes one by one (Spotify removed the batch endpoint). Concurrency is bounded by the
+ * request queue in spotify-client, so all ids can be requested at once.
+ */
+export async function getEpisodesDetails(episodeIds: string[]): Promise<Map<string, EpisodeDetail>> {
   const uniqueIds = [...new Set(episodeIds)];
-  const chunks = chunkArray(uniqueIds, BATCH_SIZE);
+  const episodes = await Promise.all(uniqueIds.map(fetchEpisodeDetail));
   const results = new Map<string, EpisodeDetail>();
 
-  for (const chunk of chunks) {
-    const promises = chunk.map(async (episodeId) => {
-      try {
-        return await spotifyRequest<EpisodeDetail>(`episodes/${encodeURIComponent(episodeId)}`);
-      } catch {
-        // Resume points are a nice-to-have; one bad episode shouldn't fail the whole list.
-        return null;
-      }
-    });
-
-    const episodes = await Promise.all(promises);
-
-    for (const episode of episodes) {
-      if (episode?.id) {
-        results.set(episode.id, episode);
-      }
+  for (const episode of episodes) {
+    if (episode?.id) {
+      results.set(episode.id, episode);
     }
   }
 

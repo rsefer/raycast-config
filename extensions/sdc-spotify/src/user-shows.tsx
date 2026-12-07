@@ -1,12 +1,12 @@
 import { Action, ActionPanel, Icon, List, Toast, showToast } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getCacheEntry, isCacheFresh, setCacheEntry } from "./api/cache";
+import { DATES_CACHE_KEY, SHOWS_CACHE_KEY as CACHE_KEY } from "./api/podcast-data";
 import { getShowEpisodes } from "./api/show-episodes";
 import { getAllUserShows, SimplifiedShow } from "./api/user-shows";
 import { queueUnplayedEpisodes } from "./helpers/queue-unplayed";
 import { openSpotifyUri } from "./helpers/spotify-applescript";
 import { ShowEpisodesView } from "./show-episodes-view";
-import { chunkArray } from "./helpers/chunk-array";
 
 type ViewState = {
   isLoading: boolean;
@@ -19,11 +19,8 @@ type LoadOptions = {
   forceRefresh?: boolean;
 };
 
-const CACHE_KEY = "spotify-podcasts-user-shows";
-// show id -> latest episode release date; kept so dates show instantly and survive reloads.
-const DATES_CACHE_KEY = "spotify-podcasts-latest-episode-dates";
-const CACHE_TTL_MS = 5 * 60 * 1000;
-const SHOW_BATCH_SIZE = 10;
+// Latest episode dates are also written by the background refresh, so they are usually already here.
+const CACHE_TTL_MS = 60 * 1000;
 
 export default function UserShowsCommand() {
   const [state, setState] = useState<ViewState>({ isLoading: true, shows: [], latestEpisodeDates: new Map() });
@@ -61,25 +58,22 @@ export default function UserShowsCommand() {
         await setCacheEntry(CACHE_KEY, shows);
       }
 
-      // Batch-fetch the latest episode for each show to get release dates. Cached dates
-      // stay in place if a show's lookup fails, so one bad request doesn't blank a date.
-      const batches = chunkArray(shows, SHOW_BATCH_SIZE);
-      for (const batch of batches) {
-        await Promise.all(
-          batch.map(async (show) => {
-            try {
-              const response = await getShowEpisodes({ showId: show.id, limit: 1 });
-              const latestEpisode = response.items?.[0];
-              if (latestEpisode?.release_date) {
-                latestEpisodeDates.set(show.id, latestEpisode.release_date);
-              }
-            } catch {
-              // Silently skip shows that fail
+      // Fetch the latest episode for every show at once to get release dates (the request queue bounds the
+      // parallelism). Cached dates stay in place if a show's lookup fails, so one bad request doesn't blank a date.
+      await Promise.all(
+        shows.map(async (show) => {
+          try {
+            const response = await getShowEpisodes({ showId: show.id, limit: 1 });
+            const latestEpisode = response.items?.[0];
+            if (latestEpisode?.release_date) {
+              latestEpisodeDates.set(show.id, latestEpisode.release_date);
             }
-          }),
-        );
-        setState((previous) => ({ ...previous, latestEpisodeDates: new Map(latestEpisodeDates) }));
-      }
+          } catch {
+            // Silently skip shows that fail
+          }
+        }),
+      );
+      setState((previous) => ({ ...previous, latestEpisodeDates: new Map(latestEpisodeDates) }));
       await setCacheEntry(DATES_CACHE_KEY, Object.fromEntries(latestEpisodeDates));
 
       setState((previous) => ({ ...previous, isLoading: false }));
