@@ -76,13 +76,25 @@ export async function listEntries(options: { limit?: number } = {}): Promise<Hou
 	return ((result.entries ?? []) as RawEntry[]).map(toHourEntry);
 }
 
+/** A client as `biz clients --json` prints it. The two dates are missing from a biz that predates them. */
+type RawClient = {
+	id: number;
+	name: string;
+	rate: number | null;
+	time_billable: boolean;
+	created_at?: string | null;
+	latest_invoice_at?: string | null;
+};
+
 export async function listClients(): Promise<BizClient[]> {
 	const result = await runBiz(["clients"]);
-	return ((result.clients ?? []) as Array<{ id: number; name: string; rate: number | null; time_billable: boolean }>).map((client) => ({
+	return ((result.clients ?? []) as RawClient[]).map((client) => ({
 		id: Number(client.id),
 		name: client.name,
 		rate: client.rate ?? null,
 		timeBillable: client.time_billable !== false,
+		createdAt: client.created_at ?? null,
+		latestInvoiceAt: client.latest_invoice_at ?? null,
 	}));
 }
 

@@ -1,8 +1,8 @@
 import { ComponentProps, useState } from "react";
 import { LaunchProps, Action, ActionPanel, List, launchCommand, LaunchType, Icon, Color, getPreferenceValues, open, popToRoot, closeMainWindow } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import moment from "moment";
 import { Preferences, Client } from "./types";
+import { canJudgeActivity, isActiveClient } from "./client-activity";
 import { openHoursFile } from "./open-hours-file";
 import { getClients } from "./get-clients";
 import { startTimer } from "./Timer";
@@ -18,8 +18,6 @@ type FilterValue = keyof typeof filters;
 
 const preferences = getPreferenceValues<Preferences>();
 
-const ACTIVE_WITHIN_MONTHS = 24;
-
 export default function Command(context: LaunchProps) {
 	let workingTimerType = 'running';
 	if (context.launchContext?.timerType) {
@@ -28,11 +26,8 @@ export default function Command(context: LaunchProps) {
 	const [searchText, setSearchText] = useState("");
   const [searchFilter, setSearchFilter] = useState<FilterValue>( 'active');
   const { data, isLoading } = usePromise(getClients);
-	// Biz doesn't say when a client was added, so "active" means time logged recently. Until anything has
-	// been logged at all, everyone counts, or a fresh install would list nobody.
-	const activeSince = moment().subtract(ACTIVE_WITHIN_MONTHS, "months").format("YYYY-MM-DD");
-	const anyTimeLogged = (data ?? []).some((client) => client.lastEntryDateTime);
-	const isActive = (client: Client) => !anyTimeLogged || client.lastEntryDateTime >= activeSince;
+	const judgeActivity = canJudgeActivity(data ?? []);
+	const isActive = (client: Client) => !judgeActivity || isActiveClient(client);
 
 	const clients = (data ?? [])
 		.filter((client: Client) => {

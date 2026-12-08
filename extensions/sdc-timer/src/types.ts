@@ -17,6 +17,10 @@ export type BizClient = {
 	rate: number | null;
 	/** Whether new time for this client starts out billable. */
 	timeBillable: boolean;
+	/** When the client was added; null or missing when biz doesn't know (a biz older than these fields). */
+	createdAt?: string | null;
+	/** When the client's newest invoice was created; null if it has none or biz doesn't know. */
+	latestInvoiceAt?: string | null;
 };
 
 export type Client = BizClient & {
