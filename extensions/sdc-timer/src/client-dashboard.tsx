@@ -6,14 +6,12 @@ import { ClientStatus, buildDashboard, parseThreshold, readBudgets, setBudget } 
 import { getClients } from "./get-clients";
 import { invoiceUrl } from "./invoice-url";
 import { listEntries } from "./biz";
-import { formatDuration, minutesToMilliseconds, startTimer } from "./Timer";
+import { duration, money } from "./format";
+import { startTimer } from "./Timer";
 import { Client, Preferences } from "./types";
 
 const preferences = getPreferenceValues<Preferences>();
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const thresholds = { days: parseThreshold(preferences.invoiceReminderDays), amount: parseThreshold(preferences.invoiceReminderAmount) };
-
-const duration = (minutes: number) => formatDuration(minutesToMilliseconds(minutes), "short");
 
 async function load() {
 	const [entries, clients, budgets] = await Promise.all([listEntries(), getClients(), readBudgets()]);

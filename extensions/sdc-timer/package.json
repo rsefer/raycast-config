@@ -144,6 +144,20 @@
       "interval": "10s"
     }
   ],
+  "widgets": [
+    {
+      "name": "running-timer",
+      "title": "Running Timer",
+      "description": "The running timer, counting up, with Stop (or Start when none is running)",
+      "interval": "10s"
+    },
+    {
+      "name": "client-summary",
+      "title": "Client Summary",
+      "description": "Hours this month against budgets, unbilled time, and who is due an invoice",
+      "interval": "15m"
+    }
+  ],
   "tools": [
     {
       "name": "generate-invoice-links",
